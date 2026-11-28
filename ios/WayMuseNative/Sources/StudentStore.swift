@@ -48,8 +48,20 @@ final class StudentStore: ObservableObject {
         TodayLogic.displayTasks(tasks, today: today)
     }
 
+    var currentWeek: Int? {
+        guard let firstDay = UserDefaults.standard.object(forKey: "termStart") as? Date else { return nil }
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: firstDay), to: calendar.startOfDay(for: Date())).day ?? -1
+        return days < 0 ? 0 : days / 7 + 1
+    }
+    func coursesFor(day: Int, week: Int?) -> [Course] {
+        TodayLogic.coursesToday(courses, weekday: day).filter { course in
+            guard let week else { return true }
+            return course.weeks.isEmpty || course.weeks.contains(week)
+        }
+    }
     func todayCourses(weekday: Int) -> [Course] {
-        TodayLogic.coursesToday(courses, weekday: weekday)
+        coursesFor(day: weekday, week: currentWeek)
     }
 
     // MARK: - 写入
@@ -155,10 +167,10 @@ final class StudentStore: ObservableObject {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted]
-        guard let data = try? encoder.encode(snapshot) else { return }
-        do { try data.write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
+        do { try encoder.encode(snapshot).write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
     }
 }
+
 
 
 
