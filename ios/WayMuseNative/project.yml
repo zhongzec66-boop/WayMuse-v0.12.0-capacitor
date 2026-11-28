@@ -15,8 +15,11 @@ targets:
     deploymentTarget: '15.0'
     dependencies:
       - package: WayMuseContracts
+      - target: WayMuseWidget
+        embed: true
     sources:
       - path: Sources
+      - path: ../App/WayMuseWidget/WayMuseActivityAttributes.swift
       - path: ../App/App/Assets.xcassets
     settings:
       base:
@@ -27,3 +30,18 @@ targets:
         CODE_SIGN_STYLE: Automatic
     scheme:
       testTargets: []
+
+  WayMuseWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: '16.1'
+    sources:
+      - path: ../App/WayMuseWidget
+        excludes: [Info.plist]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.waymuse.student.widget
+        INFOPLIST_FILE: ../App/WayMuseWidget/Info.plist
+        MARKETING_VERSION: '0.1.0'
+        CURRENT_PROJECT_VERSION: 1
+        SKIP_INSTALL: YES
