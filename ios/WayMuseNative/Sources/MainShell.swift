@@ -36,6 +36,7 @@ struct MainShell: View {
     @State private var showingSettings = false
     @State private var isKeyboardVisible = false
     @EnvironmentObject private var session: ChatSession
+    @StateObject private var studentStore = StudentStore()
 
     var body: some View {
         GeometryReader { geometry in
@@ -101,7 +102,7 @@ struct MainShell: View {
             Group {
                 switch selectedPage {
                 case .chat: ChatView(duoInset: duoInset)
-                case .today: PlaceholderPage(title: "Today", detail: "今日计划正在接入真实数据。")
+            case .today: TodayView(store: studentStore, duoInset: duoInset)
                 case .courses: PlaceholderPage(title: "计划", detail: "计划与课表正在接入真实数据。")
                 case .memories: PlaceholderPage(title: "记忆", detail: "记忆管理正在接入真实数据。")
                 case .settings: PlaceholderPage(title: "助理", detail: "助理功能正在接入原生版。")
