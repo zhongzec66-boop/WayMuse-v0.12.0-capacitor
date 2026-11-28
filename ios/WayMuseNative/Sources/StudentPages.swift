@@ -302,7 +302,7 @@ struct MemoriesNativeView: View {
     var body: some View {
         List {
             Picker("记忆视图", selection: $files) { Text("记忆").tag(false); Text("文件").tag(true) }.pickerStyle(.segmented)
-            if files { MemoryDocuments() }
+            if files { MemoryDocuments(); HealthSummary() }
             else {
                 Button("新增记忆") { editing = MemoryItem(text: "") }
                 ForEach(["normal","emotion","habit"], id: \.self) { kind in
@@ -339,6 +339,7 @@ struct MemoryForm: View {
         }.navigationViewStyle(.stack)
     }
 }
+
 
 
 
