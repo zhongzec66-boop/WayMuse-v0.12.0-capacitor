@@ -73,34 +73,67 @@ struct VoiceCall: View {
     @StateObject private var input = SpeechInput()
     @State private var ended = false
     @State private var preparing = false
+    @State private var muted = false
+    @State private var pendingTurn: Task<Void, Never>?
+    @State private var submitting = false
+
+    private func listen() async {
+        guard !ended, !muted, !preparing, !session.isSending else { return }
+        preparing = true
+        defer { preparing = false }
+        await input.start()
+    }
+
+    private func scheduleTurn(_ text: String) {
+        pendingTurn?.cancel()
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !muted else { return }
+        pendingTurn = Task {
+            do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
+            guard !ended, !muted, text == input.transcript else { return }
+            await submit()
+        }
+    }
+
+    private func submit() async {
+        guard !ended, !muted, !submitting, !session.isSending, !input.transcript.isEmpty else { return }
+        submitting = true
+        defer { submitting = false }
+        input.stop()
+        let spoken = input.transcript
+        input.transcript = ""
+        await session.send(spoken, context: store.context)
+        guard !ended, session.errorMessage == nil, let reply = session.messages.last, reply.role == .assistant else { return }
+        session.speak(reply)
+    }
 
     var body: some View {
         VStack(spacing: 24) {
+            CompanionAvatar(size: 88)
             Text("与 WayMuse 通话").font(.title2.bold())
-            Text(input.listening ? "正在听" : session.isSending ? "正在回复" : session.speakingID != nil ? "正在说话" : "轮到你说").foregroundStyle(.secondary)
+            Text(muted ? "已静音" : input.listening ? "正在听" : session.isSending ? "正在回复" : session.speakingID != nil ? "正在说话" : "等待输入").foregroundStyle(.secondary)
             Text(input.transcript).padding()
             if let problem = input.problem ?? session.errorMessage { Text(problem).foregroundStyle(.red) }
-            Button(input.listening ? "停止录音" : "开始说话") {
-                if input.listening { input.stop() }
-                else {
-                    session.stopSpeaking()
-                    preparing = true
-                    Task { await input.start(); preparing = false }
-                }
-            }.disabled(preparing || session.isSending)
-            Button("发送并听回复") {
-                input.stop()
-                let spoken = input.transcript
-                input.transcript = ""
-                Task {
-                    await session.send(spoken, context: store.context)
-                    guard !ended, session.errorMessage == nil, let reply = session.messages.last, reply.role == .assistant else { return }
-                    session.speak(reply)
-                }
-            }.disabled(input.transcript.isEmpty || session.isSending || preparing)
+            Button(muted ? "取消静音" : "静音") {
+                muted.toggle()
+                if muted { pendingTurn?.cancel(); input.stop(); input.transcript = "" }
+                else if session.speakingID == nil { Task { await listen() } }
+            }
+            if session.speakingID != nil {
+                Button("打断回复") { session.stopSpeaking() }
+            } else if !muted && !input.listening && !preparing && !session.isSending {
+                Button("继续通话") { Task { await listen() } }
+            }
             Button("挂断", role: .destructive) { ended = true; dismiss() }
-        }.padding().onDisappear {
+        }.padding().task {
+            session.stopSpeaking()
+            await listen()
+        }.onChange(of: input.transcript) { text in
+            if !text.isEmpty { scheduleTurn(text) }
+        }.onChange(of: session.speakingID) { id in
+            if id == nil && session.errorMessage == nil && !input.listening { Task { await listen() } }
+        }.onDisappear {
             ended = true
+            pendingTurn?.cancel()
             input.stop()
             session.stopSpeaking()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
