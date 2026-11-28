@@ -30,7 +30,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: $(WAYMUSE_HEALTH_ENTITLEMENTS)
     scheme:
-      testTargets: []
+      testTargets: [WayMuseNativeTests]
 
   WayMuseWidget:
     type: app-extension
@@ -47,3 +47,15 @@ targets:
         CURRENT_PROJECT_VERSION: 1
         SKIP_INSTALL: YES
 
+
+  WayMuseNativeTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: '16.0'
+    sources: [Tests]
+    dependencies:
+      - target: WayMuseNative
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.waymuse.student.tests

@@ -33,7 +33,7 @@ struct JournalPage: View {
                         } label: {
                             VStack(spacing: 8) {
                                 Text(day, format: .dateTime.day()).font(.caption)
-                                Image(systemName: filled ? "pawprint.fill" : "plus")
+                                Group { if filled { JournalCat() } else { Image(systemName: "plus") } }
                                     .frame(width: 32,height: 32).background(.white.opacity(0.8), in: Circle())
                             }.frame(maxWidth: .infinity)
                         }.foregroundStyle(filterDay.map { Calendar.current.isDate(day, inSameDayAs: $0) } == true ? Color.green : Color.primary)
@@ -55,7 +55,7 @@ struct JournalPage: View {
                                 }.font(.caption2).foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(entry.text).font(.body).lineSpacing(5).lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
-                                    HStack { if entry.shareWithAgent == true { Label("WayMuse 可参考",systemImage:"quote.bubble").font(.caption2) }; Spacer(); Image(systemName:"pawprint").foregroundStyle(.secondary) }
+                                    HStack { if entry.shareWithAgent == true { Label("WayMuse 可参考",systemImage:"quote.bubble").font(.caption2) }; Spacer(); JournalCat().frame(width: 38,height: 38) }
                                 }.padding(16).background(Color(red:1,green:0.976,blue:0.935), in: RoundedRectangle(cornerRadius:16))
                             }
                         }.buttonStyle(.plain)
@@ -93,3 +93,4 @@ private struct JournalEditor: View {
         }
     }
 }
+
