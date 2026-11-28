@@ -1,9 +1,14 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ChatView: View {
     let duoInset: CGFloat
     @EnvironmentObject private var session: ChatSession
     @State private var draft = ""
+    @State private var pickingPhoto = false
+    @State private var pickingDoc = false
+    @State private var pickedImage: UIImage?
+    @State private var pickedDoc: DocAttachment?
     @FocusState private var composerFocused: Bool
     private let brand = Color(red: 3.0 / 255, green: 111.0 / 255, blue: 59.0 / 255)
     private let paper = Color(red: 248.0 / 255, green: 243.0 / 255, blue: 232.0 / 255)
@@ -27,32 +32,8 @@ struct ChatView: View {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if session.messages.isEmpty && !composerFocused { welcome }
                         ForEach(session.messages) { message in
-                            if !message.text.isEmpty {
-                                Group {
-                                    if message.role == .user {
-                                        HStack {
-                                            Spacer(minLength: 48)
-                                            Text(message.text)
-                                                .font(.system(size: 15.5))
-                                                .lineSpacing(3)
-                                                .textSelection(.enabled)
-                                                .foregroundStyle(.white)
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 9)
-                                                .background(brand, in: RoundedRectangle(cornerRadius: 18))
-                                        }
-                                    } else {
-                                        Text(message.text)
-                                            .font(.system(size: 16.5))
-                                            .lineSpacing(4)
-                                            .textSelection(.enabled)
-                                            .foregroundStyle(.primary)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.vertical, 4)
-                                    }
-                                }
+                            messageRow(message)
                                 .id(message.id)
-                            }
                         }
                         if session.isSending {
                             ProgressView("正在回复")
@@ -78,12 +59,143 @@ struct ChatView: View {
                     .padding(.top, 8)
             }
 
+            composer
+        }
+        .background(paper)
+        .sheet(isPresented: $pickingPhoto) {
+            PhotoInput { image in
+                pickingPhoto = false
+                if let image { pickedImage = image }
+            }
+        }
+        .fileImporter(isPresented: $pickingDoc, allowedContentTypes: [.plainText, .pdf, .text]) { result in
+            if case let .success(url) = result {
+                do {
+                    pickedDoc = try StudyFile.read(url).first
+                } catch {
+                    session.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    // MARK: - 气泡
+
+    @ViewBuilder
+    private func messageRow(_ message: ChatMessage) -> some View {
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 40)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let doc = message.doc { docCard(doc) }
+                    if !message.text.isEmpty {
+                        Text(message.text)
+                            .font(.system(size: 15.5))
+                            .lineSpacing(3)
+                            .textSelection(.enabled)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(brand, in: RoundedRectangle(cornerRadius: 18))
+                    }
+                }
+            }
+        } else if !message.text.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(message.text)
+                    .font(.system(size: 16.5))
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let count = message.kbCount, count > 0 {
+                    kbChip(count: count, tags: message.kbTags ?? [])
+                }
+            }
+        }
+    }
+
+    private func docCard(_ doc: DocAttachment) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "doc.text.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(doc.name)
+                    .font(.system(size: 14, weight: .medium))
+                    .lineLimit(1)
+                    .foregroundStyle(.white)
+                Text(doc.segments > 1 ? "\(doc.charCount) 字 · \(doc.segmentLabel)" : "\(doc.charCount) 字")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 260)
+        .background(brand.opacity(0.92), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func kbChip(count: Int, tags: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("参考了 \(count) 条学长经验", systemImage: "person.2.wave.2")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(brand)
+            if !tags.isEmpty {
+                Text(tags.prefix(5).joined(separator: " · "))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    // MARK: - 输入区
+
+    private var composer: some View {
+        VStack(spacing: 6) {
+            if pickedImage != nil || pickedDoc != nil {
+                HStack(spacing: 8) {
+                    if let image = pickedImage {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    if let doc = pickedDoc {
+                        Label(doc.name, systemImage: "doc.text")
+                            .font(.caption)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button("移除") {
+                        pickedImage = nil
+                        pickedDoc = nil
+                    }
+                    .font(.caption)
+                }
+                .padding(.horizontal, 18)
+            }
             HStack(alignment: .center, spacing: 10) {
                 Menu {
                     Button {
                         session.startNewConversation()
                     } label: {
                         Label("新对话", systemImage: "square.and.pencil")
+                    }
+                    Button {
+                        pickingPhoto = true
+                    } label: {
+                        Label("发图片", systemImage: "photo")
+                    }
+                    Button {
+                        pickingDoc = true
+                    } label: {
+                        Label("发文档", systemImage: "doc")
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -96,13 +208,20 @@ struct ChatView: View {
                     .focused($composerFocused)
                 Button {
                     let outgoing = draft
+                    let image = pickedImage.flatMap { ImagePress.jpeg($0) }
+                    let doc = pickedDoc
                     draft = ""
-                    Task { await session.send(outgoing) }
+                    pickedImage = nil
+                    pickedDoc = nil
+                    Task { await session.send(outgoing, image: image, doc: doc) }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
                 }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.isSending)
+                .disabled(
+                    (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && pickedImage == nil && pickedDoc == nil) || session.isSending
+                )
                 .accessibilityLabel("发送")
             }
             .foregroundStyle(brand)
@@ -111,10 +230,9 @@ struct ChatView: View {
             .modifier(ComposerGlass())
             .padding(.horizontal, 12)
             .padding(.trailing, duoInset)
-            .padding(.vertical, 8)
-            .background { Rectangle().fill(.ultraThinMaterial).opacity(0.4) }
         }
-        .background(paper)
+        .padding(.vertical, 8)
+        .background { Rectangle().fill(.ultraThinMaterial).opacity(0.4) }
     }
 
     private var welcome: some View {

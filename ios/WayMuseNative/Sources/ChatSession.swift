@@ -1,18 +1,5 @@
 import Foundation
 
-struct ChatMessage: Identifiable, Codable {
-    enum Role: String, Codable { case user, assistant }
-    let id: UUID
-    let role: Role
-    var text: String
-
-    init(role: Role, text: String) {
-        id = UUID()
-        self.role = role
-        self.text = text
-    }
-}
-
 struct ChatThread: Identifiable, Codable {
     let id: UUID
     var title: String
@@ -119,7 +106,7 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    func send(_ rawText: String) async {
+    func send(_ rawText: String, image: Data? = nil, doc: DocAttachment? = nil) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
         errorMessage = nil
@@ -130,12 +117,14 @@ final class ChatSession: ObservableObject {
             Task { await refreshQuota() }
         }
 
-        messages.append(ChatMessage(role: .user, text: text))
+        // 文档只把摘要显示在气泡里，正文随请求发给模型，避免一大串文字
+        let shown = doc == nil ? text : (text.isEmpty ? "帮我看这份文档" : text)
+        messages.append(ChatMessage(role: .user, text: shown, doc: doc))
         let responseIndex = messages.count
         messages.append(ChatMessage(role: .assistant, text: ""))
 
         do {
-            try await streamReply(at: responseIndex, retryAuth: true)
+            try await streamReply(at: responseIndex, retryAuth: true, image: image)
             if messages[responseIndex].text.isEmpty { throw ChatFailure.noContent }
         } catch {
             // 没拿到任何内容才移除占位气泡；有部分内容则保留，并明确提示「不完整」。
@@ -150,13 +139,34 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    private func streamReply(at index: Int, retryAuth: Bool) async throws {
+    private func streamReply(at index: Int, retryAuth: Bool, image: Data? = nil) async throws {
         if accessToken == nil { try await signInAsGuest() }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/ai/chat"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
-        let history = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
+        var history = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
+
+        // 当前这条：有文档就把正文拼进去，有图片就用 OpenAI 兼容的 content 块
+        if messages.indices.contains(index) {
+            let current = messages[index]
+            let prompt = current.text
+            let docText = current.doc.map { "【文档：\($0.name)】\n" + $0.text } ?? ""
+            let combined = [docText, prompt].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            if let image {
+                let dataURL = "data:image/jpeg;base64," + image.base64EncodedString()
+                history.append([
+                    "role": "user",
+                    "content": [
+                        ["type": "text", "text": combined.isEmpty ? "帮我看看这张图" : combined],
+                        ["type": "image_url", "image_url": ["url": dataURL]],
+                    ] as [[String: Any]],
+                ] as [String: Any])
+            } else if !combined.isEmpty {
+                history.append(["role": "user", "content": combined])
+            }
+        }
+
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
@@ -175,6 +185,18 @@ final class ChatSession: ObservableObject {
                 try await signInAsGuest()
                 try await streamReply(at: index, retryAuth: false)
                 return
+            }
+
+            // 服务端在响应头里透出经验库命中情况；客户端不读，用户就永远看不到"参考了学长经验"
+            if let countValue = http.value(forHTTPHeaderField: "x-waymuse-kb"),
+               let count = Int(countValue), count > 0 {
+                messages[index].kbCount = count
+                if let raw = http.value(forHTTPHeaderField: "x-waymuse-kb-tags"),
+                   let decoded = raw.removingPercentEncoding,
+                   let data = decoded.data(using: .utf8),
+                   let tags = try? JSONDecoder().decode([String].self, from: data) {
+                    messages[index].kbTags = tags
+                }
             }
 
             guard http.statusCode == 200 else {

@@ -120,9 +120,11 @@ struct MainShell: View {
                     Image(systemName: item.symbol)
                         .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(page == item ? Color.accentColor : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                         .background(page == item ? Color.accentColor.opacity(0.13) : .clear, in: Capsule())
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.rawValue)
