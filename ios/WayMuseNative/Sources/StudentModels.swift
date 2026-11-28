@@ -58,6 +58,7 @@ struct TaskItem: Identifiable, Codable, Hashable {
     var category: String?
     var detail: String?
     var time: String?
+    var reminderEnabled: Bool?
     var courseName: String?
     var weight: Int?
     var completedAt: Date?
@@ -103,4 +104,5 @@ struct MemoryItem: Identifiable, Codable, Hashable {
         self.createdAt = createdAt
     }
 }
+
 

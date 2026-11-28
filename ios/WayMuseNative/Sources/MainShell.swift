@@ -349,6 +349,7 @@ private struct PlaceholderPage: View {
 }
 
 private struct SettingsView: View {
+    @State private var termStart = UserDefaults.standard.object(forKey: "termStart") as? Date ?? Date()
     @State private var choosingAvatar = false
     @AppStorage("companionAvatar") private var avatar = Data()
     @AppStorage("studentMajor") private var major = ""
@@ -361,6 +362,10 @@ private struct SettingsView: View {
         Form {
             Section("助理头像") {
                 HStack { CompanionAvatar(size: 54); Button("选择照片") { choosingAvatar = true } }
+            }
+            Section("学期") {
+                DatePicker("第一周起始日", selection: $termStart, displayedComponents: .date)
+                Button("设为本学期起始日") { UserDefaults.standard.set(termStart, forKey: "termStart") }
             }
             StudentBackupSettings()
             Section("学生资料（选填）") {
@@ -393,6 +398,7 @@ private struct TabPressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
 
 
 
