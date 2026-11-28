@@ -35,6 +35,7 @@ struct MainShell: View {
     @State private var nameDraft = ""
     @State private var showingSettings = false
     @State private var isKeyboardVisible = false
+    @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
 
     var body: some View {
@@ -68,7 +69,7 @@ struct MainShell: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .horizontal)
-            .background(Color(red: 248.0 / 255, green: 243.0 / 255, blue: 232.0 / 255).ignoresSafeArea())
+            .background(wayPaper.ignoresSafeArea())
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true
@@ -76,6 +77,7 @@ struct MainShell: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             isKeyboardVisible = false
         }
+        .alert("保存提示", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button("知道了") { store.error = nil } } message: { Text(store.error ?? "") }
         .sheet(isPresented: $showingSettings) {
             SettingsView()
                 .environmentObject(session)
@@ -101,15 +103,15 @@ struct MainShell: View {
             Group {
                 switch selectedPage {
                 case .chat: ChatView(duoInset: duoInset)
-                case .today: PlaceholderPage(title: "Today", detail: "今日计划正在接入真实数据。")
-                case .courses: PlaceholderPage(title: "计划", detail: "计划与课表正在接入真实数据。")
-                case .memories: PlaceholderPage(title: "记忆", detail: "记忆管理正在接入真实数据。")
+                case .today: TodayNativeView()
+                case .courses: PlansNativeView()
+                case .memories: MemoriesNativeView()
                 case .settings: SettingsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(red: 248.0 / 255, green: 243.0 / 255, blue: 232.0 / 255))
+        .background(wayPaper)
     }
 
     private var bottomTabs: some View {
@@ -179,7 +181,7 @@ struct MainShell: View {
                 .padding(16)
             }
             .buttonStyle(.plain)
-            Text("计划内容正在接入原生版")
+            Text(store.todayTasks.prefix(3).map(\.title).joined(separator: " · ").isEmpty ? "今天暂无待办，点计划添加" : store.todayTasks.prefix(3).map(\.title).joined(separator: " · "))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)

@@ -1,26 +1,31 @@
 import SwiftUI
+import UIKit
 
 struct ChatView: View {
     let duoInset: CGFloat
+    @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
     private let brand = Color(red: 3.0 / 255, green: 111.0 / 255, blue: 59.0 / 255)
-    private let paper = Color(red: 248.0 / 255, green: 243.0 / 255, blue: 232.0 / 255)
+    private let paper = wayPaper
 
     var body: some View {
         VStack(spacing: 0) {
             if !session.messages.isEmpty || composerFocused || session.isSending {
-                VStack(spacing: 0) {
-                    wayFace(size: 40)
-                        .zIndex(1)
-                    statusPill
-                        .padding(.top, -8)
+                HStack(spacing: 9) {
+                    wayFace(size: 28)
+                    Text("WayMuse").font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    if session.isSending { ProgressView().controlSize(.small) }
                 }
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 18)
                 .padding(.trailing, duoInset)
-                .padding(.vertical, 8)
-                .background { Rectangle().fill(.ultraThinMaterial).opacity(0.4) }
+                .frame(height: 42)
+                .background {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask(LinearGradient(colors: [.white.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom))
+                }
             }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -43,6 +48,10 @@ struct ChatView: View {
                                         }
                                     } else {
                                         Text(message.text)
+                                            .contextMenu {
+                                                Button("保存为记忆") { store.saveMemory(NativeMemory(text: message.text)) }
+                                                Button("复制") { UIPasteboard.general.string = message.text }
+                                            }
                                             .font(.system(size: 16.5))
                                             .lineSpacing(4)
                                             .textSelection(.enabled)
@@ -97,7 +106,7 @@ struct ChatView: View {
                 Button {
                     let outgoing = draft
                     draft = ""
-                    Task { await session.send(outgoing) }
+                    Task { await session.send(outgoing, context: store.context) }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
@@ -112,7 +121,10 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.trailing, duoInset)
             .padding(.vertical, 8)
-            .background { Rectangle().fill(.ultraThinMaterial).opacity(0.4) }
+            .background {
+                Rectangle().fill(.ultraThinMaterial)
+                    .mask(LinearGradient(colors: [.clear, .white.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+            }
         }
         .background(paper)
     }
