@@ -3,9 +3,9 @@ import SwiftUI
 struct JournalPage: View {
     @EnvironmentObject var store: StudentStore
     @State private var editing: MemoryItem?
-    @State private var library = false
+    @State private var section = "日记"
     @State private var filterDay: Date?
-    private let cream = Color(red: 1, green: 0.981, blue: 0.81)
+    private let brand = Color(red: 3/255, green: 111/255, blue: 59/255)
     private var entries: [MemoryItem] {
         store.memories.filter { $0.kind == "diary" }.sorted { $0.createdAt > $1.createdAt }
     }
@@ -17,13 +17,14 @@ struct JournalPage: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 18) {
+            Picker("记忆视图", selection: $section) { ForEach(["日记","记忆","文件"], id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented).padding(.horizontal).padding(.top,8)
+            if section == "日记" {
+            VStack(spacing: 12) {
                 HStack {
-                    Button { library = true } label: { Image(systemName: "books.vertical") }.accessibilityLabel("记忆与文件")
-                    Spacer()
+
                     Text("我的日记").font(.headline)
                     Spacer()
-                    Button { filterDay = nil } label: { Image(systemName: "calendar") }.accessibilityLabel("显示全部日记")
+                    if filterDay != nil { Button("全部日记") { filterDay = nil } }
                 }
                 HStack(spacing: 4) {
                     ForEach(days, id: \.self) { day in
@@ -56,17 +57,17 @@ struct JournalPage: View {
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(entry.text).font(.body).lineSpacing(5).lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
                                     HStack { if entry.shareWithAgent == true { Label("WayMuse 可参考",systemImage:"quote.bubble").font(.caption2) }; Spacer(); JournalCat().frame(width: 38,height: 38) }
-                                }.padding(16).background(Color(red:1,green:0.976,blue:0.935), in: RoundedRectangle(cornerRadius:16))
+                                }.padding(16).background(wayPaper, in: RoundedRectangle(cornerRadius:16))
                             }
                         }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal, 14).padding(.top, 24).padding(.bottom, 76)
             }.frame(maxWidth:.infinity).background(.white, in: RoundedRectangle(cornerRadius:24))
             .overlay(alignment:.bottomTrailing) {
-                Button { compose(on: Date()) } label: { Image(systemName:"square.and.pencil").padding(16).foregroundStyle(.white).background(.black,in:Circle()) }.accessibilityLabel("写日记").padding(14)
+                Button { compose(on: Date()) } label: { Image(systemName:"square.and.pencil").padding(16).foregroundStyle(.white).background(brand,in:Circle()) }.accessibilityLabel("写日记").padding(14)
             }
-        }.background(cream).sheet(item:$editing) { JournalEditor(entry:$0, store:store) }
-        .sheet(isPresented:$library) { NavigationStack { MemoriesNativeView().navigationTitle("记忆与文件").toolbar { Button("完成") { library = false } } } }
+            } else { MemoriesNativeView(files: section == "文件") }
+        }.background(wayPaper).sheet(item:$editing) { JournalEditor(entry:$0, store:store) }
     }
 }
 

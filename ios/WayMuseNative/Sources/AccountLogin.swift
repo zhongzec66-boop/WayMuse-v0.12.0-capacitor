@@ -2,13 +2,14 @@ import SwiftUI
 
 struct AccountLogin: View {
     @EnvironmentObject var session: ChatSession
+    @State var expanded = false
     @State private var email = ""
     @State private var code = ""
     @State private var busy = false
     @State private var notice = ""
     var body: some View {
         if let email = session.accountEmail { Text(email) }
-        DisclosureGroup("邮箱登录") {
+        DisclosureGroup("邮箱登录", isExpanded: $expanded) {
             TextField("邮箱", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never)
             Button("获取验证码") {
                 busy = true
@@ -26,6 +27,6 @@ struct AccountLogin: View {
                 }
             }.disabled(busy || code.count != 6 || session.isSending)
             if !notice.isEmpty { Text(notice).font(.caption) }
-        }
+        }.onAppear { if email.isEmpty { email = session.accountEmail ?? "" } }
     }
 }

@@ -336,11 +336,10 @@ struct ScheduleImport: View {
 
 struct MemoriesNativeView: View {
     @EnvironmentObject var store: StudentStore
-    @State private var files = false
+    let files: Bool
     @State private var editing: MemoryItem?
     var body: some View {
         List {
-            Picker("记忆视图", selection: $files) { Text("记忆").tag(false); Text("文件").tag(true) }.pickerStyle(.segmented)
             if files { MemoryDocuments(); HealthSummary() }
             else {
                 Button("新增记忆") { editing = MemoryItem(text: "") }
@@ -353,7 +352,7 @@ struct MemoriesNativeView: View {
                     }
                 }
             }
-        }.sheet(item: $editing) { m in MemoryForm(memory: m, store: store) }
+        }.scrollContentBackground(.hidden).background(wayPaper).sheet(item: $editing) { m in MemoryForm(memory: m, store: store) }
     }
 }
 

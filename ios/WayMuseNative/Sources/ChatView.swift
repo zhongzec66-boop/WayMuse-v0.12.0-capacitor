@@ -10,6 +10,7 @@ struct ChatView: View {
     @State private var attachment: String?
     @State private var attachmentName = ""
     @State private var search = false
+    @State private var login = false
     @State private var calling = false
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
@@ -31,6 +32,9 @@ struct ChatView: View {
                 } catch { session.errorMessage = error.localizedDescription }
             }
             // 通话页用全屏覆盖，避免 sheet 顶部露出灰色底。
+            .sheet(isPresented: $login) {
+                NavigationStack { Form { AccountLogin(expanded: true) }.navigationTitle("重新登录").toolbar { Button("完成") { login = false } } }
+            }
             .fullScreenCover(isPresented: $calling) {
                 VoiceCall()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -133,6 +137,7 @@ struct ChatView: View {
     private var composerArea: some View {
         VStack(spacing: 0) {
             if let error = session.errorMessage {
+                if session.needsEmailLogin { Button("重新登录邮箱账号") { login = true } }
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(.red)

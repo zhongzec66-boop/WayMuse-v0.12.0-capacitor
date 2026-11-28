@@ -345,6 +345,7 @@ final class ChatSession: ObservableObject {
     }
 
     @Published private(set) var accountEmail: String?
+    @Published var needsEmailLogin = false
     private var authentication: Task<Void, Error>?
 
     private func accountRequest(_ path: String, _ fields: [String:String]) async throws -> Data {
@@ -362,6 +363,7 @@ final class ChatSession: ObservableObject {
         var credentials = try JSONDecoder().decode(AccountCredentials.self, from: data)
         credentials.email = email
         try SecureAccount.write(credentials)
+        needsEmailLogin = false
         accessToken = credentials.accessToken
         accountEmail = email
     }
@@ -381,9 +383,19 @@ final class ChatSession: ObservableObject {
         if let authentication { return try await authentication.value }
         let operation = Task {
             if let saved = try SecureAccount.read() {
-                let data = try await accountRequest("api/auth/refresh", ["deviceId":deviceId,"refreshToken":saved.refreshToken])
-                try acceptAccount(data,email:saved.email)
-            } else {
+                do {
+                    let data = try await accountRequest("api/auth/refresh", ["deviceId":deviceId,"refreshToken":saved.refreshToken])
+                    try acceptAccount(data,email:saved.email)
+                    return
+                } catch ChatFailure.http(401, let reason) {
+                    if saved.email != nil {
+                        needsEmailLogin = true
+                        throw ChatFailure.http(401,reason)
+                    }
+                    // A revoked guest refresh token can be replaced using the existing device ID.
+                }
+            }
+            do {
                 let data = try await accountRequest("api/auth/guest", ["deviceId":deviceId,"deviceName":"WayMuse iPhone"])
                 try acceptAccount(data,email:nil)
             }
