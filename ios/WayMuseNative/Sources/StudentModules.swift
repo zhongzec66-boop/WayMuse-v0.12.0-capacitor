@@ -277,7 +277,7 @@ struct CourseImportNativeView: View {
                 Section("每行一节课") { Text("格式：周一 08:00-09:40 高等数学 | 教室301").font(.caption); TextEditor(text: $text).frame(height: 130).onChange(of: text) { _ in previewed = false; candidates = []; added = false }; Text("目前支持每周课程文字。图片、单双周与指定周次尚不支持，请勿按此格式导入。").font(.caption).foregroundStyle(.secondary); Button("识别并预览") { parse() }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
                 if previewed {
                     Section("待确认 \(candidates.count) 节 · 点课程修改") { ForEach(candidates) { c in Button { editing = c } label: { CourseLine(course: c) } } }
-                    if !failures.isEmpty { Section("未识别 \(failures.count) 行 · 请修改原文后重试") { ForEach(Array(failures.enumerated()), id: \.offset) { _, line in Text(line).font(.caption).foregroundStyle(.red) } }
+                    if !failures.isEmpty { Section("未识别 \(failures.count) 行 · 请修改原文后重试") { ForEach(Array(failures.enumerated()), id: \.offset) { _, line in Text(line).font(.caption).foregroundStyle(.red) } } }
                     Section { Button("确认加入课表") { var count = 0; store.commit { d in for c in candidates { if !d.courses.contains(where: { $0.name == c.name && $0.weekday == c.weekday && $0.start == c.start && $0.end == c.end }) { d.courses.append(c); count += 1 } } }; if store.error == nil { result = "已加入\(count)节，重复课程已跳过，原有颜色和备注保留。"; added = true } }.disabled(candidates.isEmpty || added); if added { Text(result).foregroundStyle(.green) } }
                 }
             }.navigationTitle("导入课表").toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
