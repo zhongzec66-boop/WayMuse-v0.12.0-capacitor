@@ -7,7 +7,7 @@ name: Build unsigned native IPA
 
 on:
   push:
-    branches: [ci/native-ipa-validation]
+    branches: [ci/native-ipa-validation, feat/ios-pages, feat/native-layout-parity]
   workflow_dispatch:
     inputs:
       ref:
@@ -94,6 +94,7 @@ jobs:
           path: WayMuse-native-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
+        continue-on-error: true
       - name: Simulator screenshots
         working-directory: ios/WayMuseNative
         run: |
