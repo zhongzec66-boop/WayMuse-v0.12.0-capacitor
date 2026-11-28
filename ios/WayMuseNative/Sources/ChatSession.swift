@@ -367,12 +367,17 @@ final class ChatSession: ObservableObject {
         defer { authentication = nil }
         try await operation.value
     }
-    func refreshQuota() async {
+    func refreshQuota(retry: Bool = true) async {
         do {
             if accessToken == nil { try await signInAsGuest() }
             var request = URLRequest(url: baseURL.appendingPathComponent("api/me/quota"))
             request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
             let (data, response) = try await URLSession.shared.data(for: request)
+            if (response as? HTTPURLResponse)?.statusCode == 401 && retry {
+                accessToken = nil
+                await refreshQuota(retry: false)
+                return
+            }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let limit = json["dailyLimit"] as? Int,
@@ -396,6 +401,7 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
 
 
 

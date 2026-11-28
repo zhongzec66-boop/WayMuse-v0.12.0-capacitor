@@ -135,7 +135,10 @@ final class StudentStore: ObservableObject {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let data: Data
+        do { data = try Data(contentsOf: fileURL) }
+        catch { readFailed = true; self.error = error.localizedDescription; return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let snapshot = try? decoder.decode(Snapshot.self, from: data) else { error = "无法读取已保存的数据"; readFailed = true; return }
@@ -156,6 +159,7 @@ final class StudentStore: ObservableObject {
         do { try data.write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
     }
 }
+
 
 
 
