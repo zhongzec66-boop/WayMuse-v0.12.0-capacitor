@@ -220,9 +220,25 @@ final class ChatSession: ObservableObject {
         }
     }
 
+    private struct UnsentReply {
+        let messageID: UUID
+        let voice: Bool
+        let search: String?
+    }
+    private var failedReply: UnsentReply?
+    var canRetryReply: Bool {
+        guard let failedReply else { return false }
+        return !isSending && messages.last?.id == failedReply.messageID
+    }
+    func retryReply(context: String) async {
+        guard canRetryReply, let failedReply, let last = messages.popLast() else { return }
+        await send(last.text, context: context, voiceReply: failedReply.voice, searchQuery: failedReply.search)
+    }
+
     func send(_ rawText: String, context: String = "", voiceReply: Bool = false, searchQuery: String? = nil) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
+        failedReply = nil
         errorMessage = nil
         isSending = true
         defer {
@@ -249,6 +265,7 @@ final class ChatSession: ObservableObject {
             // 没拿到任何内容才移除占位气泡；有部分内容则保留，并明确提示「不完整」。
             if messages.indices.contains(responseIndex), messages[responseIndex].text.isEmpty {
                 messages.remove(at: responseIndex)
+                if let last = messages.last { failedReply = UnsentReply(messageID: last.id, voice: voiceReply, search: searchQuery) }
             }
             if let urlError = error as? URLError {
                 errorMessage = ChatFailure.network(urlError.localizedDescription).localizedDescription

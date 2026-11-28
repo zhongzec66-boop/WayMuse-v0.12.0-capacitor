@@ -138,6 +138,7 @@ struct ChatView: View {
         VStack(spacing: 0) {
             if let error = session.errorMessage {
                 if session.needsEmailLogin { Button("重新登录邮箱账号") { login = true } }
+                else if session.canRetryReply { Button("重新发送这条消息") { Task { await session.retryReply(context: store.context) } } }
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(.red)
