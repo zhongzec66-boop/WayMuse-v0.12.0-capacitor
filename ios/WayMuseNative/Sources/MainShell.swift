@@ -29,7 +29,11 @@ struct MainShell: View {
         let statusBottom = activeScene?.statusBarManager?.statusBarFrame.maxY ?? 0
         return max(128, statusBottom + 16)
     }
-    @State private var page: WayPage = .chat
+    @State private var page: WayPage = {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "--preview-page"), args.indices.contains(i + 1) { return WayPage.allCases.first { String(describing: $0) == args[i + 1] } ?? .chat }
+        return .chat
+    }()
     @State private var historyQuery = ""
     @State private var editingName = false
     @State private var nameDraft = ""

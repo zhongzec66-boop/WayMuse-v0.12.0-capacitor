@@ -54,10 +54,11 @@ struct NativeSnapshot: Codable {
             data = next
         } catch { self.error = "保存失败，请重试：\(error.localizedDescription)" }
     }
-    var todayTasks: [NativeTask] {
-        data.tasks.filter { !$0.done && Calendar.current.startOfDay(for: $0.due) <= Calendar.current.startOfDay(for: Date()) }
+    var todayFocus: [NativeTask] {
+        data.tasks.filter { Calendar.current.startOfDay(for: $0.due) <= Calendar.current.startOfDay(for: Date()) }
             .sorted { $0.due < $1.due }
     }
+    var todayTasks: [NativeTask] { todayFocus.filter { !$0.done } }
     var todayCourses: [NativeCourse] {
         data.courses.filter { $0.weekday == Calendar.current.component(.weekday, from: Date()) }
             .sorted { $0.start < $1.start }
@@ -86,9 +87,9 @@ struct TodayNativeView: View {
                 Text(Date(), style: .date).font(.subheadline).foregroundStyle(.secondary)
                 Text("先做好眼前的一件事").font(.title2.bold())
                 HStack { Text("今日重点").font(.headline); Spacer(); Button("新增") { adding = true } }
-                if store.todayTasks.isEmpty { Text("今天没有待完成事项，给自己留一点自由时间。").foregroundStyle(.secondary) }
-                ForEach(Array(store.todayTasks.prefix(3))) { task in
-                    HStack { Button { store.toggle(task) } label: { Image(systemName: "circle").font(.title3) }.accessibilityLabel("完成\(task.title)"); VStack(alignment: .leading) { Text(task.title); Text(task.due, style: .date).font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(16).background(Color.white, in: RoundedRectangle(cornerRadius: 18))
+                if store.todayFocus.isEmpty { Text("今天没有待完成事项，给自己留一点自由时间。").foregroundStyle(.secondary) }
+                ForEach(Array(store.todayFocus.prefix(3))) { task in
+                    HStack { Button { store.toggle(task) } label: { Image(systemName: task.done ? "checkmark.circle.fill" : "circle").font(.title3) }.accessibilityLabel("完成\(task.title)"); VStack(alignment: .leading) { Text(task.title).strikethrough(task.done); Text(task.due, style: .date).font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(16).background(Color.white, in: RoundedRectangle(cornerRadius: 18))
                 }
                 Text("今天的课").font(.headline)
                 if store.todayCourses.isEmpty { Text("今天没有已录入的课程。可以到计划页导入课表。").foregroundStyle(.secondary) }
@@ -289,6 +290,6 @@ struct ImportCourseEditor: View {
     let save: (NativeCourse) -> Void
     @Environment(\.dismiss) var dismiss
     var body: some View {
-        NavigationView { Form { TextField("名称", text: $course.name); TextField("教室", text: $course.place); TextField("备注", text: $course.note); Toggle("重点课程", isOn: $course.important) }.navigationTitle("预览纠错").toolbar { ToolbarItem(placement: .confirmationAction) { Button("保存") { save(course); dismiss() }.disabled(course.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) } } }
+        NavigationView { Form { TextField("名称", text: $course.name); Picker("星期", selection: $course.weekday) { ForEach([2,3,4,5,6,7,1], id: \.self) { Text("周\(dayNames[$0-1])").tag($0) } }; Stepper("开始 \(clock(course.start))", value: $course.start, in: 0...1439, step: 5); Stepper("结束 \(clock(course.end))", value: $course.end, in: 0...1439, step: 5); TextField("教室", text: $course.place); TextField("备注", text: $course.note); Toggle("重点课程", isOn: $course.important) }.navigationTitle("预览纠错").toolbar { ToolbarItem(placement: .confirmationAction) { Button("保存") { save(course); dismiss() }.disabled(course.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || course.end <= course.start) } } }
     }
 }
