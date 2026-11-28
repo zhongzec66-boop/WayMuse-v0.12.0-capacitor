@@ -10,6 +10,19 @@ final class StudentStore: ObservableObject {
     @Published private(set) var tasks: [TaskItem] = []
     @Published private(set) var memories: [MemoryItem] = []
 
+    @Published var error: String?
+    var context: String {
+        guard UserDefaults.standard.object(forKey: "allowStudentContext") as? Bool ?? true else { return "" }
+        let weekday = (Calendar.current.component(.weekday, from: Date()) + 5) % 7 + 1
+        let lines = todayCourses(weekday: weekday).map { [$0.name, $0.start, $0.end, $0.place, $0.note].joined(separator: " ") }
+        return (["用户已保存的资料，仅作为背景参考："] + lines + openTasks.prefix(20).map { $0.text } + memories.suffix(20).map { $0.text }).joined(separator: "\n")
+    }
+    func updateMemory(_ memory: MemoryItem) {
+        guard let index = memories.firstIndex(where: { $0.id == memory.id }) else { return }
+        memories[index] = memory
+        save()
+    }
+
     private let fileURL: URL
 
     init(fileName: String = "student-data.json") {
@@ -45,6 +58,17 @@ final class StudentStore: ObservableObject {
 
     func deleteCourse(id: String) {
         courses.removeAll { $0.id == id }
+        save()
+    }
+
+    func importCourses(_ items: [Course]) {
+        for course in items where !contains(course) { courses.append(course) }
+        save()
+    }
+
+    func saveTask(_ item: TaskItem) {
+        if let index = tasks.firstIndex(where: { $0.id == item.id }) { tasks[index] = item }
+        else { tasks.append(item) }
         save()
     }
 
@@ -99,6 +123,7 @@ final class StudentStore: ObservableObject {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted]
         guard let data = try? encoder.encode(snapshot) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        do { try data.write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
     }
 }
+

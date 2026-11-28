@@ -1,4 +1,5 @@
 import SwiftUI
+let wayPaper = Color(red: 1, green: 0.995, blue: 0.98)
 import UIKit
 
 enum WayPage: String, CaseIterable, Identifiable {
@@ -29,14 +30,18 @@ struct MainShell: View {
         let statusBottom = activeScene?.statusBarManager?.statusBarFrame.maxY ?? 0
         return max(128, statusBottom + 16)
     }
-    @State private var page: WayPage = .chat
+    @State private var page: WayPage = {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "--preview-page"), args.indices.contains(i + 1) { return WayPage.allCases.first { String(describing: $0) == args[i + 1] } ?? .chat }
+        return .chat
+    }()
     @State private var historyQuery = ""
     @State private var editingName = false
     @State private var nameDraft = ""
     @State private var showingSettings = false
     @State private var isKeyboardVisible = false
+    @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
-    @StateObject private var studentStore = StudentStore()
 
     var body: some View {
         GeometryReader { geometry in
@@ -69,7 +74,7 @@ struct MainShell: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .horizontal)
-            .background(Color(red: 248.0 / 255, green: 243.0 / 255, blue: 232.0 / 255).ignoresSafeArea())
+            .background(wayPaper.ignoresSafeArea())
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true
@@ -77,6 +82,7 @@ struct MainShell: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             isKeyboardVisible = false
         }
+        .alert("保存提示", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button("知道了") { store.error = nil } } message: { Text(store.error ?? "") }
         .sheet(isPresented: $showingSettings) {
             SettingsView()
                 .environmentObject(session)
@@ -102,15 +108,15 @@ struct MainShell: View {
             Group {
                 switch selectedPage {
                 case .chat: ChatView(duoInset: duoInset)
-            case .today: TodayView(store: studentStore, duoInset: duoInset)
-                case .courses: PlaceholderPage(title: "计划", detail: "计划与课表正在接入真实数据。")
-                case .memories: PlaceholderPage(title: "记忆", detail: "记忆管理正在接入真实数据。")
-                case .settings: PlaceholderPage(title: "助理", detail: "助理功能正在接入原生版。")
+                case .today: TodayView(store: store, duoInset: duoInset)
+                case .courses: PlansNativeView()
+                case .memories: MemoriesNativeView()
+                case .settings: SettingsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(red: 248.0 / 255, green: 243.0 / 255, blue: 232.0 / 255))
+        .background(wayPaper)
     }
 
     private var bottomTabs: some View {
@@ -124,7 +130,7 @@ struct MainShell: View {
                         .frame(height: 50)
                         .background(page == item ? Color.accentColor.opacity(0.13) : .clear, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TabPressStyle())
                 .accessibilityLabel(item.rawValue)
                 .accessibilityAddTraits(page == item ? .isSelected : [])
             }
@@ -180,7 +186,7 @@ struct MainShell: View {
                 .padding(16)
             }
             .buttonStyle(.plain)
-            Text("计划内容正在接入原生版")
+            Text(store.todayTasks().prefix(3).map(\.text).joined(separator: " · ").isEmpty ? "今天暂无待办，点计划添加" : store.todayTasks().prefix(3).map(\.text).joined(separator: " · "))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -300,7 +306,7 @@ struct MainShell: View {
             .background(page == item ? Color.accentColor.opacity(0.13) : Color.clear)
             .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TabPressStyle())
         .accessibilityLabel(item.rawValue)
         .accessibilityAddTraits(page == item ? .isSelected : [])
     }
@@ -310,7 +316,7 @@ private struct TabGlass: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content.background(.ultraThinMaterial, in: Capsule())
         }
@@ -321,7 +327,7 @@ private struct RailGlass: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content.background(.ultraThinMaterial, in: Capsule())
         }
@@ -343,15 +349,27 @@ private struct PlaceholderPage: View {
 }
 
 private struct SettingsView: View {
+    @AppStorage("allowStudentContext") private var allowContext = true
     @EnvironmentObject private var session: ChatSession
 
     var body: some View {
         Form {
+            Section("聊天与记忆") { Toggle("允许聊天参考课表、待办和记忆", isOn: $allowContext) }
             Section("账户") {
                 TextField("称呼", text: $session.displayName)
                 Text(session.quotaSummary)
                 Button("刷新额度") { Task { await session.refreshQuota() } }
             }
         }
+    }
+}
+private struct TabPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.92 : 1))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }

@@ -56,6 +56,10 @@ struct TaskItem: Identifiable, Codable, Hashable {
     /// "2026-11-16"（本地日期字符串），nil 表示没有截止日期
     var deadline: String?
     var category: String?
+    var detail: String?
+    var time: String?
+    var courseName: String?
+    var weight: Int?
     var completedAt: Date?
 
     init(
@@ -64,7 +68,8 @@ struct TaskItem: Identifiable, Codable, Hashable {
         done: Bool = false,
         deadline: String? = nil,
         category: String? = nil,
-        completedAt: Date? = nil
+        completedAt: Date? = nil,
+        detail: String? = nil, time: String? = nil, courseName: String? = nil, weight: Int? = nil
     ) {
         self.id = id
         self.text = text
@@ -72,6 +77,10 @@ struct TaskItem: Identifiable, Codable, Hashable {
         self.deadline = deadline
         self.category = category
         self.completedAt = completedAt
+        self.detail = detail
+        self.time = time
+        self.courseName = courseName
+        self.weight = weight
     }
 }
 
@@ -94,3 +103,4 @@ struct MemoryItem: Identifiable, Codable, Hashable {
         self.createdAt = createdAt
     }
 }
+

@@ -5,11 +5,16 @@ settings:
   base:
     SWIFT_VERSION: 5.9
     TARGETED_DEVICE_FAMILY: "1,2"
+packages:
+  WayMuseContracts:
+    path: ../WayMuseContracts
 targets:
   WayMuseNative:
     type: application
     platform: iOS
     deploymentTarget: '15.0'
+    dependencies:
+      - package: WayMuseContracts
     sources:
       - path: Sources
       - path: ../App/App/Assets.xcassets
