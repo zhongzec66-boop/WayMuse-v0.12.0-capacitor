@@ -10,6 +10,12 @@ struct ChatMessage: Identifiable, Codable {
     var references: [StudySearch.Source]?
     var source: String?
     var text: String
+    /// 服务端命中的学长经验条数（响应头 x-waymuse-kb）
+    var kbCount: Int?
+    /// 参考方向（x-waymuse-kb-tags）
+    var kbTags: [String]?
+    /// 文档附件：气泡渲染成卡片，正文不铺开
+    var doc: DocAttachment?
 
     init(role: Role, text: String) {
         id = UUID()
@@ -17,6 +23,7 @@ struct ChatMessage: Identifiable, Codable {
         self.role = role
         self.text = text
     }
+}
 }
 
 /// 文档附件：只带文件名与本次要发的正文（超长已按段切好）
