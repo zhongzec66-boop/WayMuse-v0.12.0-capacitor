@@ -11,6 +11,13 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+  <key>NSHealthShareUsageDescription</key><string>由你选择是否在记忆页查看今天的步数、昨夜睡眠和静息心率。</string>
+  <key>NSMicrophoneUsageDescription</key><string>用于和 WayMuse 语音对话。</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>将你在通话中说的话转成文字。</string>
+  <key>NSSupportsLiveActivities</key><true/>
   <key>UILaunchScreen</key><dict/>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>
+
+
+

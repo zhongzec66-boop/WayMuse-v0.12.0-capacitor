@@ -1,9 +1,13 @@
 import Foundation
+import AVFoundation
 
 struct ChatMessage: Identifiable, Codable {
     enum Role: String, Codable { case user, assistant }
     let id: UUID
     let role: Role
+    var voiceReply: Bool?
+    var references: [StudySearch.Source]?
+    var source: String?
     var text: String
 
     init(role: Role, text: String) {
@@ -57,6 +61,99 @@ final class ChatSession: ObservableObject {
     }
     @Published private(set) var quotaSummary = "额度加载中"
 
+    @Published private(set) var speakingID: UUID?
+    private var speechTask: Task<Void, Never>?
+    private var player: AVAudioPlayer?
+
+    func stopSpeaking() {
+        speechTask?.cancel()
+        player?.stop()
+        player = nil
+        speakingID = nil
+    }
+
+    func speak(_ message: ChatMessage) {
+        let alreadyPlaying = speakingID == message.id
+        stopSpeaking()
+        guard !alreadyPlaying, !message.text.isEmpty else { return }
+        speakingID = message.id
+        speechTask = Task {
+            defer {
+                if !Task.isCancelled { player = nil; speakingID = nil }
+            }
+            do {
+                var remaining = message.text[...]
+                var segment = 0
+                let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("WayMuseVoice", isDirectory: true)
+                try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+                while !remaining.isEmpty {
+                    try Task.checkCancellation()
+                    let prefix = remaining.prefix(240)
+                    let end = prefix.lastIndex(where: { "。！？.!?\n".contains($0) }).map { remaining.index(after: $0) } ?? prefix.endIndex
+                    let text = String(remaining[..<end])
+                    remaining = remaining[end...]
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+                    let url = cache.appendingPathComponent("\(message.id.uuidString)-\(segment).mp3")
+                    segment += 1
+                    let data: Data
+                    if let saved = try? Data(contentsOf: url), !saved.isEmpty { data = saved }
+                    else {
+                        data = try await voiceData(text, retry: true)
+                        try Task.checkCancellation()
+                        try? data.write(to: url, options: .atomic)
+                    }
+                    try Task.checkCancellation()
+                    let audio = try AVAudioPlayer(data: data)
+                    try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                    try AVAudioSession.sharedInstance().setActive(true)
+                    player = audio
+                    guard audio.play() else { throw ChatFailure.invalidResponse }
+                    while audio.isPlaying { try await Task.sleep(nanoseconds: 100_000_000) }
+                }
+            } catch {
+                if !Task.isCancelled { errorMessage = "语音播放失败：" + error.localizedDescription }
+            }
+        }
+    }
+
+    func parseSchedulePhoto(_ data: Data, retry: Bool = true) async throws -> [Course] {
+        if accessToken == nil { try await signInAsGuest() }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/course/parse-image"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue("Bearer " + (accessToken ?? ""), forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["imageDataUrl":"data:image/jpeg;base64," + data.base64EncodedString()])
+        let (body, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
+        if http.statusCode == 401 && retry { accessToken = nil; return try await parseSchedulePhoto(data, retry: false) }
+        guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: body, as: UTF8.self)) }
+        struct Row: Decodable {
+            let name: String; let weekday: Int; let start: String; let end: String; let place: String?; let weeks: [Int]?
+        }
+        struct Result: Decodable { let courses: [Row] }
+        return try JSONDecoder().decode(Result.self, from: body).courses.map {
+            Course(name: $0.name, weekday: $0.weekday, start: $0.start, end: $0.end, place: $0.place ?? "", weeks: $0.weeks ?? [])
+        }
+    }
+
+    private func voiceData(_ text: String, retry: Bool) async throws -> Data {
+        if accessToken == nil { try await signInAsGuest() }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/voice/tts"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + (accessToken ?? ""), forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(["text": text])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
+        if http.statusCode == 401 && retry {
+            accessToken = nil
+            return try await voiceData(text, retry: false)
+        }
+        guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: data, as: UTF8.self)) }
+        return data
+    }
+
     private let baseURL = URL(string: "https://waymuse.duckdns.org")!
     private var accessToken: String?
     private let deviceId: String
@@ -64,6 +161,7 @@ final class ChatSession: ObservableObject {
     private let threadsKey = "waymuseNativeThreads"
 
     init() {
+        if let saved = try? SecureAccount.read() { accessToken = saved.accessToken; accountEmail = saved.email }
         displayName = UserDefaults.standard.string(forKey: "waymuseDisplayName") ?? "访客"
         if let existing = UserDefaults.standard.string(forKey: "waymuseDeviceId") {
             deviceId = existing
@@ -85,6 +183,7 @@ final class ChatSession: ObservableObject {
 
     func startNewConversation() {
         guard !isSending else { return }
+        stopSpeaking()
         saveCurrentConversation()
         currentThreadID = UUID()
         messages = []
@@ -94,6 +193,7 @@ final class ChatSession: ObservableObject {
     func selectConversation(_ id: UUID) {
         guard !isSending, id != currentThreadID,
               let thread = threads.first(where: { $0.id == id }) else { return }
+        stopSpeaking()
         saveCurrentConversation()
         currentThreadID = id
         messages = thread.messages
@@ -119,7 +219,7 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    func send(_ rawText: String) async {
+    func send(_ rawText: String, context: String = "", voiceReply: Bool = false, searchQuery: String? = nil) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
         errorMessage = nil
@@ -135,8 +235,13 @@ final class ChatSession: ObservableObject {
         messages.append(ChatMessage(role: .assistant, text: ""))
 
         do {
-            try await streamReply(at: responseIndex, retryAuth: true)
-            if messages[responseIndex].text.isEmpty { throw ChatFailure.noContent }
+            if let searchQuery {
+                let hits = try await StudySearch.search(searchQuery)
+                messages[responseIndex].references = hits
+            }
+            try await streamReply(at: responseIndex, retryAuth: true, context: context)
+            messages[responseIndex].voiceReply = voiceReply || UserDefaults.standard.bool(forKey: "agentVoiceReplies")
+            if messages[responseIndex].source == nil && messages[responseIndex].text.isEmpty { throw ChatFailure.noContent }
         } catch {
             // 没拿到任何内容才移除占位气泡；有部分内容则保留，并明确提示「不完整」。
             if messages.indices.contains(responseIndex), messages[responseIndex].text.isEmpty {
@@ -150,19 +255,26 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    private func streamReply(at index: Int, retryAuth: Bool) async throws {
+    private func streamReply(at index: Int, retryAuth: Bool, context: String) async throws {
         if accessToken == nil { try await signInAsGuest() }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/ai/chat"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
-        let history = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
+        let history = messages.prefix(index).suffix(38).compactMap { message -> [String:String]? in
+            let text = message.source ?? message.text
+            return text.isEmpty ? nil : ["role":message.role.rawValue, "content":text]
+        }
+        let web = (messages[index].references ?? []).map { $0.title + " " + $0.url.absoluteString + "\n" + $0.excerpt }.joined(separator: "\n")
+
+        let prefs = UserDefaults.standard
+        let profile = (prefs.object(forKey: "allowStudentContext") as? Bool ?? true) ? ["studentSchool", "studentMajor", "studentYear"].compactMap { prefs.string(forKey: $0) }.filter { !$0.isEmpty }.joined(separator: " · ") : ""
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
-            "variables": [:],
+            "variables": ["web": web, "identity": context.isEmpty ? "" : String((prefs.string(forKey: "identityDoc") ?? "").prefix(3500)), "soul": context.isEmpty ? "" : String((prefs.string(forKey: "soulDoc") ?? "").prefix(3500)), "memory": String((context + (context.isEmpty ? "" : ("\n" + (prefs.string(forKey: "memoryDoc") ?? "")))).prefix(3500)), "today": TodayLogic.todayKey(), "profile": String(profile.prefix(500)), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
             "model": "deepseek-flash",
-            "maxTokens": 2048
+            "maxTokens": 8192
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
@@ -173,7 +285,7 @@ final class ChatSession: ObservableObject {
             if http.statusCode == 401 && retryAuth {
                 accessToken = nil
                 try await signInAsGuest()
-                try await streamReply(at: index, retryAuth: false)
+                try await streamReply(at: index, retryAuth: false, context: context)
                 return
             }
 
@@ -204,6 +316,7 @@ final class ChatSession: ObservableObject {
             }
 
             // 没收到 [DONE] 说明流被打断，内容可能只有半句：不能当成功。
+            if sawDone && accumulated.contains("<") { messages[index].source = accumulated }
             if !sawDone { throw ChatFailure.interrupted }
         } catch let failure as ChatFailure {
             throw failure
@@ -228,30 +341,65 @@ final class ChatSession: ObservableObject {
         return .http(status, reason)
     }
 
-    private func signInAsGuest() async throws {
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/auth/guest"))
+    @Published private(set) var accountEmail: String?
+    private var authentication: Task<Void, Error>?
+
+    private func accountRequest(_ path: String, _ fields: [String:String]) async throws -> Data {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "deviceId": deviceId,
-            "deviceName": "WayMuse iPhone"
-        ])
-        let (data, response) = try await URLSession.shared.data(for: request)
+        request.httpBody = try JSONEncoder().encode(fields)
+        let (data,response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
-        guard http.statusCode == 200 else {
-            throw Self.httpFailure(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
-        }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = json["accessToken"] as? String else { throw ChatFailure.invalidResponse }
-        accessToken = token
+        guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: data, as: UTF8.self)) }
+        return data
     }
 
-    func refreshQuota() async {
+    private func acceptAccount(_ data: Data, email: String?) throws {
+        var credentials = try JSONDecoder().decode(AccountCredentials.self, from: data)
+        credentials.email = email
+        try SecureAccount.write(credentials)
+        accessToken = credentials.accessToken
+        accountEmail = email
+    }
+
+    func requestCode(_ email: String) async throws {
+        _ = try await accountRequest("api/auth/request-code", ["deviceId":deviceId,"email":email])
+    }
+
+    func verifyCode(_ code: String, email: String) async throws {
+        if let authentication { _ = try? await authentication.value }
+        let data = try await accountRequest("api/auth/verify", ["email":email,"code":code,"deviceId":deviceId,"deviceName":"WayMuse iPhone"])
+        try acceptAccount(data,email:email)
+        await refreshQuota()
+    }
+
+    private func signInAsGuest() async throws {
+        if let authentication { return try await authentication.value }
+        let operation = Task {
+            if let saved = try SecureAccount.read() {
+                let data = try await accountRequest("api/auth/refresh", ["deviceId":deviceId,"refreshToken":saved.refreshToken])
+                try acceptAccount(data,email:saved.email)
+            } else {
+                let data = try await accountRequest("api/auth/guest", ["deviceId":deviceId,"deviceName":"WayMuse iPhone"])
+                try acceptAccount(data,email:nil)
+            }
+        }
+        authentication = operation
+        defer { authentication = nil }
+        try await operation.value
+    }
+    func refreshQuota(retry: Bool = true) async {
         do {
             if accessToken == nil { try await signInAsGuest() }
             var request = URLRequest(url: baseURL.appendingPathComponent("api/me/quota"))
             request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
             let (data, response) = try await URLSession.shared.data(for: request)
+            if (response as? HTTPURLResponse)?.statusCode == 401 && retry {
+                accessToken = nil
+                await refreshQuota(retry: false)
+                return
+            }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let limit = json["dailyLimit"] as? Int,
@@ -266,7 +414,7 @@ final class ChatSession: ObservableObject {
     }
 
     private static func visibleText(_ raw: String) -> String {
-        let tags = ["plans", "memories", "courses", "choices", "deadlines"]
+        let tags = ["plans", "memories", "courses", "choices", "deadlines", "plot"]
         var text = raw
         for tag in tags {
             let pattern = "<\(tag)>(?:[\\s\\S]*?</\(tag)>|[\\s\\S]*)"
@@ -275,3 +423,12 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
+
+
+
+
+
+
+
+
