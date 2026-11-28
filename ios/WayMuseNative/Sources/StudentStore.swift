@@ -17,6 +17,14 @@ final class StudentStore: ObservableObject {
         let lines = todayCourses(weekday: weekday).map { [$0.name, $0.start, $0.end, $0.place, $0.note].joined(separator: " ") }
         return (["用户已保存的资料，仅作为背景参考："] + lines + openTasks.prefix(20).map { $0.text } + memories.suffix(20).map { $0.text }).joined(separator: "\n")
     }
+    func merge(_ archive: StudentArchive) {
+        var taskIDs = Set(tasks.map(\.id)), courseIDs = Set(courses.map(\.id)), memoryIDs = Set(memories.map(\.id))
+        tasks += archive.tasks.filter { taskIDs.insert($0.id).inserted }
+        courses += archive.courses.filter { courseIDs.insert($0.id).inserted }
+        memories += archive.memories.filter { memoryIDs.insert($0.id).inserted }
+        save()
+    }
+
     func updateMemory(_ memory: MemoryItem) {
         guard let index = memories.firstIndex(where: { $0.id == memory.id }) else { return }
         memories[index] = memory
@@ -143,5 +151,6 @@ final class StudentStore: ObservableObject {
         do { try data.write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
     }
 }
+
 
 
