@@ -41,8 +41,7 @@ enum StudyFile {
             if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
                 decoded = utf8
             } else {
-                var used: UInt = 0
-                if let any = try? String(contentsOf: url, usedEncoding: &used) { decoded = any }
+                if let any = try? String(contentsOf: url, usedEncoding: nil) { decoded = any }
             }
             text = decoded
         }

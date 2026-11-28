@@ -145,7 +145,7 @@ final class ChatSession: ObservableObject {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
-        var history = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
+        var history: [[String: Any]] = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
 
         // 当前这条：有文档就把正文拼进去，有图片就用 OpenAI 兼容的 content 块
         if messages.indices.contains(index) {
