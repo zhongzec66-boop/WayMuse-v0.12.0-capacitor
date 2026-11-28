@@ -69,6 +69,7 @@ struct PlansNativeView: View {
                     Button("添加" + title) { task = TaskItem(text: "", category: group) }
                 }
             }
+            FocusSession()
             Section("课表") {
                 Button("展开周课表") { expanded = true }
                 Button("导入课表") { importing = true }
@@ -338,6 +339,7 @@ struct MemoryForm: View {
         }.navigationViewStyle(.stack)
     }
 }
+
 
 
 
