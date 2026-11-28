@@ -210,6 +210,8 @@ struct CourseForm: View {
 struct ScheduleImport: View {
     @ObservedObject var store: StudentStore
     @Environment(\.dismiss) var dismiss
+    @State private var selectingImage = false
+    @State private var recognizing = false
     @State private var input = ""
     @State private var rows: [Course] = []
     @State private var editing: Course?
@@ -228,6 +230,7 @@ struct ScheduleImport: View {
         NavigationView {
             Form {
                 Section("每周课程，每行一节") {
+                    Button(recognizing ? "识别中…" : "从课表照片提取文字") { selectingImage = true }.disabled(recognizing)
                     Text("周一 08:00-09:40 高等数学 教学楼301").font(.caption)
                     TextEditor(text: $input).frame(minHeight: 100).onChange(of: input) { _ in rows = []; errors = [] }
                     Button("预览") { preview() }
@@ -238,7 +241,18 @@ struct ScheduleImport: View {
                 }
                 Button("确认导入") { store.importCourses(rows); dismiss() }.disabled(rows.isEmpty || !errors.isEmpty)
             }.navigationTitle("导入课表").toolbar { Button("关闭") { dismiss() } }
-        }.navigationViewStyle(.stack).sheet(item: $editing) { c in CourseForm(course: c, store: store) { updated in
+        }.navigationViewStyle(.stack).sheet(isPresented: $selectingImage) {
+            PhotoInput { image in
+                selectingImage = false
+                guard let image else { return }
+                recognizing = true
+                Task {
+                    defer { recognizing = false }
+                    do { input = try await ScheduleOCR.recognize(image) }
+                    catch { errors = [error.localizedDescription] }
+                }
+            }
+        }.sheet(item: $editing) { c in CourseForm(course: c, store: store) { updated in
             if let i = rows.firstIndex(where: { $0.id == updated.id }) { rows[i] = updated }
         } }
     }
@@ -276,4 +290,5 @@ struct MemoryForm: View {
         }.navigationViewStyle(.stack)
     }
 }
+
 

@@ -349,16 +349,34 @@ private struct PlaceholderPage: View {
 }
 
 private struct SettingsView: View {
+    @State private var choosingAvatar = false
+    @AppStorage("companionAvatar") private var avatar = Data()
+    @AppStorage("studentMajor") private var major = ""
+    @AppStorage("studentSchool") private var school = ""
+    @AppStorage("studentYear") private var year = ""
     @AppStorage("allowStudentContext") private var allowContext = true
     @EnvironmentObject private var session: ChatSession
 
     var body: some View {
         Form {
+            Section("助理头像") {
+                HStack { CompanionAvatar(size: 54); Button("选择照片") { choosingAvatar = true } }
+            }
+            Section("学生资料（选填）") {
+                TextField("学校", text: $school)
+                TextField("专业", text: $major)
+                TextField("年级", text: $year)
+            }
             Section("聊天与记忆") { Toggle("允许聊天参考课表、待办和记忆", isOn: $allowContext) }
             Section("账户") {
                 TextField("称呼", text: $session.displayName)
                 Text(session.quotaSummary)
                 Button("刷新额度") { Task { await session.refreshQuota() } }
+            }
+        }.sheet(isPresented: $choosingAvatar) {
+            PhotoInput { image in
+                choosingAvatar = false
+                if let image, let result = CompanionAvatar.crop(image) { avatar = result }
             }
         }
     }
@@ -373,4 +391,5 @@ private struct TabPressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
 

@@ -14,7 +14,7 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: -6) {
-                wayFace(size: 36).zIndex(1)
+                CompanionAvatar(size: 36).zIndex(1)
                 Text("WayMuse")
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 13)
@@ -136,15 +136,6 @@ struct ChatView: View {
         .sheet(isPresented: $calling) { VoiceCall() }
     }
 
-    private func wayFace(size: CGFloat) -> some View {
-        Text("●  ●")
-            .font(.system(size: size * 0.34, weight: .heavy))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(brand, in: Circle())
-            .accessibilityLabel("WayMuse 头像")
-    }
-
 }
 
 private struct ComposerGlass: ViewModifier {
@@ -157,5 +148,6 @@ private struct ComposerGlass: ViewModifier {
         }
     }
 }
+
 
 

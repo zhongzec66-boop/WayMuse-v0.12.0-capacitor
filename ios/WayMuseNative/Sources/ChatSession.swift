@@ -226,7 +226,7 @@ final class ChatSession: ObservableObject {
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
-            "variables": ["memory": String(context.prefix(3500)), "today": TodayLogic.todayKey(), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
+            "variables": ["memory": String(context.prefix(3500)), "today": TodayLogic.todayKey(), "profile": context.isEmpty ? "" : ["studentSchool","studentMajor","studentYear"].compactMap { UserDefaults.standard.string(forKey: $0) }.joined(separator: " / "), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
             "model": "deepseek-flash",
             "maxTokens": 8192
         ]
@@ -342,5 +342,6 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
 
 
