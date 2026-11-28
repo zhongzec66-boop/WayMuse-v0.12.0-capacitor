@@ -104,7 +104,7 @@ jobs:
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next(x["udid"] for a in d["devices"].values() for x in a if "iPhone" in x["name"]))')
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b
-          xcodebuild -project WayMuseNative.xcodeproj -scheme WayMuseNative -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -derivedDataPath build/Simulator -only-testing:WayMuseNativeTests/JournalTests test
+          xcodebuild -project WayMuseNative.xcodeproj -scheme WayMuseNative -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -derivedDataPath build/Simulator -only-testing:WayMuseNativeTests test
           xcrun simctl install "$DEVICE" build/Simulator/Build/Products/Debug-iphonesimulator/WayMuseNative.app
           mkdir -p "$GITHUB_WORKSPACE/screenshots"
           for PAGE in chat today courses memories; do
@@ -124,4 +124,3 @@ jobs:
             ios/WayMuseNative/build/simulator-build.log
           if-no-files-found: warn
           retention-days: 7
-

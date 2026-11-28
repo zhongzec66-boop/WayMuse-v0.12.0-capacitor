@@ -28,3 +28,23 @@ enum SecureAccount {
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     }
 }
+
+enum SessionRenewal {
+    enum EmailLoginRequired: Error { case rejected }
+
+    @MainActor
+    static func renew(
+        saved: AccountCredentials?,
+        refresh: (String) async throws -> Data,
+        guest: () async throws -> Data
+    ) async throws -> (Data, String?) {
+        if let saved {
+            do {
+                return (try await refresh(saved.refreshToken), saved.email)
+            } catch ChatFailure.http(401, _) {
+                if saved.email != nil { throw EmailLoginRequired.rejected }
+            }
+        }
+        return (try await guest(), nil)
+    }
+}

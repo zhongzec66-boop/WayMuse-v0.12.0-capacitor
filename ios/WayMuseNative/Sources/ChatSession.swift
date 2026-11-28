@@ -40,7 +40,7 @@ enum ChatFailure: LocalizedError {
         case .invalidResponse: return "服务暂时没有返回有效响应。"
         case let .http(code, reason):
             if code == 429 { return "今天的使用额度已达到上限，请稍后再试。" }
-            if code == 401 { return "登录状态已失效，请重试。" }
+            if code == 401 { return reason == "邮箱账号需要重新登录" ? reason : "会话未通过验证，请重新发送。" }
             return reason.isEmpty ? "请求失败（\(code)）。" : "请求失败（\(code)）：\(reason)"
         case .noContent: return "这次没有收到回复，请重试。"
         case let .network(detail):
@@ -120,16 +120,20 @@ final class ChatSession: ObservableObject {
     }
 
     func parseSchedulePhoto(_ data: Data, retry: Bool = true) async throws -> [Course] {
-        if accessToken == nil { try await signInAsGuest() }
+        if accessToken == nil { try await ensureSession() }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/course/parse-image"))
         request.httpMethod = "POST"
         request.timeoutInterval = 90
-        request.setValue("Bearer " + (accessToken ?? ""), forHTTPHeaderField: "Authorization")
+        let usedToken = accessToken ?? ""
+        request.setValue("Bearer " + usedToken, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(["imageDataUrl":"data:image/jpeg;base64," + data.base64EncodedString()])
         let (body, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
-        if http.statusCode == 401 && retry { accessToken = nil; return try await parseSchedulePhoto(data, retry: false) }
+        if http.statusCode == 401 && retry {
+            invalidateIfCurrent(usedToken)
+            return try await parseSchedulePhoto(data, retry: false)
+        }
         guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: body, as: UTF8.self)) }
         struct Row: Decodable {
             let name: String; let weekday: Int; let start: String; let end: String; let place: String?; let weeks: [Int]?
@@ -141,16 +145,17 @@ final class ChatSession: ObservableObject {
     }
 
     private func voiceData(_ text: String, retry: Bool) async throws -> Data {
-        if accessToken == nil { try await signInAsGuest() }
+        if accessToken == nil { try await ensureSession() }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/voice/tts"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer " + (accessToken ?? ""), forHTTPHeaderField: "Authorization")
+        let usedToken = accessToken ?? ""
+        request.setValue("Bearer " + usedToken, forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(["text": text])
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
         if http.statusCode == 401 && retry {
-            accessToken = nil
+            invalidateIfCurrent(usedToken)
             return try await voiceData(text, retry: false)
         }
         guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: data, as: UTF8.self)) }
@@ -181,6 +186,9 @@ final class ChatSession: ObservableObject {
                 messages = first.messages
             }
         }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-student-data") { return }
+        #endif
         Task { await refreshQuota() }
     }
 
@@ -279,11 +287,12 @@ final class ChatSession: ObservableObject {
     }
 
     private func streamReply(at index: Int, retryAuth: Bool, context: String) async throws {
-        if accessToken == nil { try await signInAsGuest() }
+        if accessToken == nil { try await ensureSession() }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/ai/chat"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
+        let usedToken = accessToken ?? ""
+        request.setValue("Bearer " + usedToken, forHTTPHeaderField: "Authorization")
         let history = messages.prefix(index).suffix(38).compactMap { message -> [String:String]? in
             let text = message.source ?? message.text
             return text.isEmpty ? nil : ["role":message.role.rawValue, "content":text]
@@ -306,8 +315,8 @@ final class ChatSession: ObservableObject {
             guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
 
             if http.statusCode == 401 && retryAuth {
-                accessToken = nil
-                try await signInAsGuest()
+                invalidateIfCurrent(usedToken)
+                try await ensureSession()
                 try await streamReply(at: index, retryAuth: false, context: context)
                 return
             }
@@ -402,25 +411,29 @@ final class ChatSession: ObservableObject {
         await refreshQuota()
     }
 
-    private func signInAsGuest() async throws {
+    private func invalidateIfCurrent(_ rejected: String) {
+        if accessToken == rejected { accessToken = nil }
+    }
+
+    private func ensureSession() async throws {
+        if accessToken != nil { return }
         if let authentication { return try await authentication.value }
         let operation = Task {
-            if let saved = try SecureAccount.read() {
-                do {
-                    let data = try await accountRequest("api/auth/refresh", ["deviceId":deviceId,"refreshToken":saved.refreshToken])
-                    try acceptAccount(data,email:saved.email)
-                    return
-                } catch ChatFailure.http(401, let reason) {
-                    if saved.email != nil {
-                        needsEmailLogin = true
-                        throw ChatFailure.http(401,reason)
-                    }
-                    // A revoked guest refresh token can be replaced using the existing device ID.
-                }
-            }
             do {
-                let data = try await accountRequest("api/auth/guest", ["deviceId":deviceId,"deviceName":"WayMuse iPhone"])
-                try acceptAccount(data,email:nil)
+                let saved = try SecureAccount.read()
+                let (data, email) = try await SessionRenewal.renew(
+                    saved: saved,
+                    refresh: { token in
+                        try await self.accountRequest("api/auth/refresh", ["deviceId": self.deviceId, "refreshToken": token])
+                    },
+                    guest: {
+                        try await self.accountRequest("api/auth/guest", ["deviceId": self.deviceId, "deviceName": "WayMuse iPhone"])
+                    }
+                )
+                try acceptAccount(data, email: email)
+            } catch SessionRenewal.EmailLoginRequired.rejected {
+                needsEmailLogin = true
+                throw ChatFailure.http(401, "邮箱账号需要重新登录")
             }
         }
         authentication = operation
@@ -429,12 +442,13 @@ final class ChatSession: ObservableObject {
     }
     func refreshQuota(retry: Bool = true) async {
         do {
-            if accessToken == nil { try await signInAsGuest() }
+            if accessToken == nil { try await ensureSession() }
             var request = URLRequest(url: baseURL.appendingPathComponent("api/me/quota"))
-            request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
+            let usedToken = accessToken ?? ""
+            request.setValue("Bearer " + usedToken, forHTTPHeaderField: "Authorization")
             let (data, response) = try await URLSession.shared.data(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 401 && retry {
-                accessToken = nil
+                invalidateIfCurrent(usedToken)
                 await refreshQuota(retry: false)
                 return
             }
