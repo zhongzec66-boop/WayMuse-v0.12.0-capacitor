@@ -1,5 +1,5 @@
 import SwiftUI
-let wayPaper = Color(red: 1, green: 0.995, blue: 0.98)
+
 import UIKit
 
 enum WayPage: String, CaseIterable, Identifiable {
@@ -373,3 +373,4 @@ private struct TabPressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+

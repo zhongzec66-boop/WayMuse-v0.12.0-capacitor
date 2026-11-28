@@ -29,6 +29,7 @@ final class StudentStore: ObservableObject {
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.fileURL = directory.appendingPathComponent(fileName)
         load()
+        if error == nil { migratePreview() }
     }
 
     // MARK: - 读取
@@ -107,17 +108,33 @@ final class StudentStore: ObservableObject {
         var memories: [MemoryItem]
     }
 
+    private func migratePreview() {
+        let marker = "waymuseNativePreviewMigration1"
+        guard !UserDefaults.standard.bool(forKey: marker) else { return }
+        do {
+            guard let old = try PreviewMigration.read() else { return }
+            tasks += old.tasks.filter { entry in !tasks.contains { $0.id == entry.id } }
+            courses += old.courses.filter { entry in !courses.contains { $0.id == entry.id } }
+            memories += old.memories.filter { entry in !memories.contains { $0.id == entry.id } }
+            save()
+            if error == nil { UserDefaults.standard.set(true, forKey: marker) }
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let snapshot = try? decoder.decode(Snapshot.self, from: data) else { return }
+        guard let snapshot = try? decoder.decode(Snapshot.self, from: data) else { error = "无法读取已保存的数据"; readFailed = true; return }
         courses = snapshot.courses
         tasks = snapshot.tasks
         memories = snapshot.memories
     }
 
+    private var readFailed = false
     private func save() {
+        guard !readFailed else { error = "本机资料读取失败，原文件已保留"; return }
+        error = nil
         let snapshot = Snapshot(courses: courses, tasks: tasks, memories: memories)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -126,4 +143,5 @@ final class StudentStore: ObservableObject {
         do { try data.write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
     }
 }
+
 

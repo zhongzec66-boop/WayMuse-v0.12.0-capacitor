@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 
 struct ChatMessage: Identifiable, Codable {
     enum Role: String, Codable { case user, assistant }
@@ -58,6 +59,67 @@ final class ChatSession: ObservableObject {
     }
     @Published private(set) var quotaSummary = "额度加载中"
 
+    @Published private(set) var speakingID: UUID?
+    private var speechTask: Task<Void, Never>?
+    private var player: AVAudioPlayer?
+
+    func stopSpeaking() {
+        speechTask?.cancel()
+        player?.stop()
+        player = nil
+        speakingID = nil
+    }
+
+    func speak(_ message: ChatMessage) {
+        let alreadyPlaying = speakingID == message.id
+        stopSpeaking()
+        guard !alreadyPlaying, !message.text.isEmpty else { return }
+        speakingID = message.id
+        speechTask = Task {
+            defer {
+                if !Task.isCancelled { player = nil; speakingID = nil }
+            }
+            do {
+                var remaining = message.text[...]
+                while !remaining.isEmpty {
+                    try Task.checkCancellation()
+                    let prefix = remaining.prefix(240)
+                    let end = prefix.lastIndex(where: { "。！？.!?\n".contains($0) }).map { remaining.index(after: $0) } ?? prefix.endIndex
+                    let text = String(remaining[..<end])
+                    remaining = remaining[end...]
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+                    let data = try await voiceData(text, retry: true)
+                    try Task.checkCancellation()
+                    let audio = try AVAudioPlayer(data: data)
+                    try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                    try AVAudioSession.sharedInstance().setActive(true)
+                    player = audio
+                    guard audio.play() else { throw ChatFailure.invalidResponse }
+                    while audio.isPlaying { try await Task.sleep(nanoseconds: 100_000_000) }
+                }
+            } catch {
+                if !Task.isCancelled { errorMessage = "语音播放失败：" + error.localizedDescription }
+            }
+        }
+    }
+
+    private func voiceData(_ text: String, retry: Bool) async throws -> Data {
+        if accessToken == nil { try await signInAsGuest() }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/voice/tts"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + (accessToken ?? ""), forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(["text": text])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
+        if http.statusCode == 401 && retry {
+            accessToken = nil
+            return try await voiceData(text, retry: false)
+        }
+        guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: data, as: UTF8.self)) }
+        return data
+    }
+
     private let baseURL = URL(string: "https://waymuse.duckdns.org")!
     private var accessToken: String?
     private let deviceId: String
@@ -86,6 +148,7 @@ final class ChatSession: ObservableObject {
 
     func startNewConversation() {
         guard !isSending else { return }
+        stopSpeaking()
         saveCurrentConversation()
         currentThreadID = UUID()
         messages = []
@@ -95,6 +158,7 @@ final class ChatSession: ObservableObject {
     func selectConversation(_ id: UUID) {
         guard !isSending, id != currentThreadID,
               let thread = threads.first(where: { $0.id == id }) else { return }
+        stopSpeaking()
         saveCurrentConversation()
         currentThreadID = id
         messages = thread.messages
@@ -157,14 +221,14 @@ final class ChatSession: ObservableObject {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
-        var history = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
-        if !context.isEmpty { history.insert(["role": "system", "content": context], at: 0) }
+        let history = messages.prefix(index).suffix(38).map { ["role": $0.role.rawValue, "content": $0.text] }
+
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
-            "variables": [:],
+            "variables": ["memory": String(context.prefix(3500)), "today": TodayLogic.todayKey(), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
             "model": "deepseek-flash",
-            "maxTokens": 2048
+            "maxTokens": 8192
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
@@ -269,7 +333,7 @@ final class ChatSession: ObservableObject {
     }
 
     private static func visibleText(_ raw: String) -> String {
-        let tags = ["plans", "memories", "courses", "choices", "deadlines"]
+        let tags = ["plans", "memories", "courses", "choices", "deadlines", "plot"]
         var text = raw
         for tag in tags {
             let pattern = "<\(tag)>(?:[\\s\\S]*?</\(tag)>|[\\s\\S]*)"
@@ -278,3 +342,5 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
+

@@ -5,6 +5,7 @@ struct ChatView: View {
     let duoInset: CGFloat
     @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
+    @State private var calling = false
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
     private let brand = Color(red: 3.0 / 255, green: 111.0 / 255, blue: 59.0 / 255)
@@ -28,6 +29,7 @@ struct ChatView: View {
                         if session.messages.isEmpty && !composerFocused { Text("今天想聊些什么？").frame(maxWidth: .infinity).padding(.top, 40) }
                         ForEach(session.messages) { message in
                             if !message.text.isEmpty || message.source != nil {
+                                VStack(alignment: .leading, spacing: 8) {
                                 Group {
                                     if message.role == .user {
                                         HStack {
@@ -55,7 +57,13 @@ struct ChatView: View {
                                             .padding(.vertical, 4)
                                     }
                                 }
+                                if message.role == .assistant && !message.text.isEmpty && (!session.isSending || session.messages.last?.id != message.id) {
+                                    Button { session.speak(message) } label: {
+                                        Label(session.speakingID == message.id ? "停止播放" : "听语音", systemImage: session.speakingID == message.id ? "stop.fill" : "waveform")
+                                    }.font(.caption).buttonStyle(.bordered)
+                                }
                                 if let source = message.source { ReplyActions(source: source, messageID: message.id, store: store) { choice in Task { await session.send(choice, context: store.context) } } }
+                                }
                                 .id(message.id)
                             }
                         }
@@ -86,6 +94,7 @@ struct ChatView: View {
 
             HStack(alignment: .center, spacing: 10) {
                 Menu {
+                    Button { calling = true } label: { Label("语音通话", systemImage: "phone") }
                     Button {
                         session.startNewConversation()
                     } label: {
@@ -124,6 +133,7 @@ struct ChatView: View {
             }
         }
         .background(paper)
+        .sheet(isPresented: $calling) { VoiceCall() }
     }
 
     private func wayFace(size: CGFloat) -> some View {
@@ -147,3 +157,5 @@ private struct ComposerGlass: ViewModifier {
         }
     }
 }
+
+

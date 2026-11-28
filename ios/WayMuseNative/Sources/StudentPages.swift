@@ -12,6 +12,7 @@ struct ReplyActions: View {
     var body: some View {
         let reply = ReplyParser.parse(source, today: TodayLogic.todayKey())
         VStack(alignment: .leading, spacing: 10) {
+            if let plot = LearningPlot.extract(source) { LearningPlotView(plot: plot) }
             ForEach(Array(reply.plans.enumerated()), id: \.offset) { index, plan in
                 let id = "\(messageID)-plan-\(index)"
                 Button("加入计划 · " + plan.title) {
@@ -275,3 +276,4 @@ struct MemoryForm: View {
         }.navigationViewStyle(.stack)
     }
 }
+
