@@ -10,11 +10,12 @@ struct ChatMessage: Identifiable, Codable {
     var references: [StudySearch.Source]?
     var source: String?
     var text: String
-    /// 服务端命中的学长经验条数（响应头 x-waymuse-kb）
+
+    /// 见下
     var kbCount: Int?
-    /// 参考方向（x-waymuse-kb-tags）
+    /// 见下
     var kbTags: [String]?
-    /// 文档附件：气泡渲染成卡片，正文不铺开
+    /// 见下
     var doc: DocAttachment?
 
     init(role: Role, text: String) {
@@ -24,9 +25,8 @@ struct ChatMessage: Identifiable, Codable {
         self.text = text
     }
 }
-}
 
-/// 文档附件：只带文件名与本次要发的正文（超长已按段切好）
+/// 见下
 struct DocAttachment: Codable, Hashable {
     var name: String
     var text: String
@@ -48,9 +48,9 @@ enum ChatFailure: LocalizedError {
     case invalidResponse
     case http(Int, String)
     case noContent
-    /// 网络层中断（URLError）：与 HTTP 状态无关，单独归类，便于重试与提示。
+    /// 见下
     case network(String)
-    /// 流结束但没收到 `[DONE]`：回复不完整，不能当成功。
+    /// 见下
     case interrupted
 
     var errorDescription: String? {
@@ -410,7 +410,7 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    /// 从错误响应体里取出 `{ "error": ..., "reason": ... }`，拼成可读原因。
+    /// 见下
     private static func httpFailure(status: Int, body: String) -> ChatFailure {
         var reason = ""
         if let data = body.data(using: .utf8),
