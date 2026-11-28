@@ -5,6 +5,7 @@ struct ChatMessage: Identifiable, Codable {
     enum Role: String, Codable { case user, assistant }
     let id: UUID
     let role: Role
+    var createdAt: Date?
     var voiceReply: Bool?
     var references: [StudySearch.Source]?
     var source: String?
@@ -12,6 +13,7 @@ struct ChatMessage: Identifiable, Codable {
 
     init(role: Role, text: String) {
         id = UUID()
+        createdAt = Date()
         self.role = role
         self.text = text
     }
@@ -238,6 +240,7 @@ final class ChatSession: ObservableObject {
     func send(_ rawText: String, context: String = "", voiceReply: Bool = false, searchQuery: String? = nil) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
+        guard text.utf16.count <= 40_000 else { errorMessage = "消息太长，请删减后再发送。"; return }
         failedReply = nil
         errorMessage = nil
         isSending = true
@@ -336,7 +339,10 @@ final class ChatSession: ObservableObject {
             }
 
             // 没收到 [DONE] 说明流被打断，内容可能只有半句：不能当成功。
-            if sawDone && accumulated.contains("<") { messages[index].source = accumulated }
+            if sawDone {
+                messages[index].createdAt = Date()
+                if accumulated.contains("<") { messages[index].source = accumulated }
+            }
             if !sawDone { throw ChatFailure.interrupted }
         } catch let failure as ChatFailure {
             throw failure

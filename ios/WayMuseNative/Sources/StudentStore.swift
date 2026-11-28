@@ -34,11 +34,11 @@ final class StudentStore: ObservableObject {
 
     private let fileURL: URL
 
-    init(fileName: String = "student-data.json") {
+    init(fileName: String = "student-data.json", migratePreviousVersion: Bool = true) {
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.fileURL = directory.appendingPathComponent(fileName)
         load()
-        if error == nil { migratePreview() }
+        if error == nil && migratePreviousVersion { migratePreview() }
     }
 
     // MARK: - 读取
@@ -66,11 +66,6 @@ final class StudentStore: ObservableObject {
     }
 
     // MARK: - 写入
-
-    func addCourse(_ course: Course) {
-        courses.append(course)
-        save()
-    }
 
     func updateCourse(_ course: Course) {
         guard let index = courses.firstIndex(where: { $0.id == course.id }) else { return }
@@ -102,18 +97,16 @@ final class StudentStore: ObservableObject {
     func toggleTask(id: String) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].done.toggle()
-        if tasks[index].done {
-            StudentReminder.cancel(id)
-            tasks[index].reminderEnabled = false
-        }
+        if tasks[index].done { tasks[index].reminderEnabled = false }
         tasks[index].completedAt = tasks[index].done ? Date() : nil
         save()
+        if error == nil && tasks[index].done { StudentReminder.cancel(id) }
     }
 
     func deleteTask(id: String) {
-        StudentReminder.cancel(id)
         tasks.removeAll { $0.id == id }
         save()
+        if error == nil { StudentReminder.cancel(id) }
     }
 
     func addMemory(_ memory: MemoryItem) {
@@ -155,20 +148,36 @@ final class StudentStore: ObservableObject {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let snapshot = try? decoder.decode(Snapshot.self, from: data) else { error = "无法读取已保存的数据"; readFailed = true; return }
-        courses = snapshot.courses
-        tasks = snapshot.tasks
-        memories = snapshot.memories
+        persisted = snapshot
+        restore(snapshot)
     }
 
+    private var persisted = Snapshot(courses: [], tasks: [], memories: [])
     private var readFailed = false
+
+    private func restore(_ snapshot: Snapshot) {
+        if courses != snapshot.courses { courses = snapshot.courses }
+        if tasks != snapshot.tasks { tasks = snapshot.tasks }
+        if memories != snapshot.memories { memories = snapshot.memories }
+    }
     private func save() {
-        guard !readFailed else { error = "本机资料读取失败，原文件已保留"; return }
+        guard !readFailed else {
+            restore(persisted)
+            error = "本机资料读取失败，原文件已保留"
+            return
+        }
         error = nil
         let snapshot = Snapshot(courses: courses, tasks: tasks, memories: memories)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted]
-        do { try encoder.encode(snapshot).write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
+        do {
+            try encoder.encode(snapshot).write(to: fileURL, options: .atomic)
+            persisted = snapshot
+        } catch {
+            restore(persisted)
+            self.error = error.localizedDescription
+        }
     }
 }
 

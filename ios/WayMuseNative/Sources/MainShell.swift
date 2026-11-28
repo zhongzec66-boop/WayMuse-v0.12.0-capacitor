@@ -95,7 +95,7 @@ struct MainShell: View {
 
     private func content(for selectedPage: WayPage, duoInset: CGFloat = 0) -> some View {
         VStack(spacing: 0) {
-            if selectedPage != .chat && selectedPage != .memories {
+            if selectedPage != .chat && selectedPage != .memories && selectedPage != .today {
               HStack {
                 Text(selectedPage.rawValue)
                     .font(.title2.weight(.semibold))
@@ -108,7 +108,7 @@ struct MainShell: View {
             Group {
                 switch selectedPage {
                 case .chat: ChatView(duoInset: duoInset)
-                case .today: TodayView(store: store, duoInset: duoInset)
+                case .today: TodayView(store: store, duoInset: duoInset) { page = .courses }
                 case .courses: PlansNativeView()
                 case .memories: JournalPage()
                 case .settings: SettingsView()
@@ -127,7 +127,7 @@ struct MainShell: View {
                         Image(systemName: item.symbol).font(.system(size: 20, weight: .medium))
                         Text(item.rawValue).font(.caption2)
                     }
-                        .foregroundStyle(page == item ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(page == item ? wayGreen : Color.secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
                         .background(page == item ? Color.accentColor.opacity(0.13) : .clear, in: Capsule())

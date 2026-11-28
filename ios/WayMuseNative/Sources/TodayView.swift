@@ -1,171 +1,166 @@
 import SwiftUI
 
-/// Today 页：按 Capacitor 版的原定排布重建。
-///
-/// 结构（与网页版一致）：
-/// 1. 顶部问候
-/// 2. 今日简报卡：最该做的一件事 + 还剩几件 + 完成按钮
-/// 3. 今天的时间轴：课程块，标「正在上 / 下一节」
-/// 4. 本周进度（轻量）
 struct TodayView: View {
     @ObservedObject var store: StudentStore
-    /// Duo 展开时传左右留白，普通 iPhone 传 0
     var duoInset: CGFloat = 0
-
-    private var today: String { TodayLogic.todayKey() }
-    private var weekday: Int {
-        let value = Calendar.current.component(.weekday, from: Date())
-        // Calendar: 1 = 周日；业务: 1 = 周一
-        return value == 1 ? 7 : value - 1
-    }
+    let openPlans: () -> Void
+    @State private var task: TaskItem?
+    @State private var course: Course?
+    @State private var completed: TaskItem?
+    @State private var restoringTask = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                greeting
-                briefCard
-                timeline
-                weekProgress
-            }
-            .padding(.horizontal, 20 + duoInset)
-            .padding(.vertical, 16)
-        }
-        .background(wayPaper.ignoresSafeArea())
-    }
-
-    private var greeting: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(greetingText)
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundColor(Color(red: 0.09, green: 0.16, blue: 0.12))
-            Text(Date(), style: .date)
-                .font(.system(size: 13))
-                .foregroundColor(.secondary)
-        }
-    }
-
-    private var greetingText: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        if hour < 6 { return "还没睡？" }
-        if hour < 11 { return "早上好" }
-        if hour < 14 { return "中午好" }
-        if hour < 18 { return "下午好" }
-        return "晚上好"
-    }
-
-    @ViewBuilder
-    private var briefCard: some View {
-        let display = store.todayTasks(today: today)
-        let top = display.first
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles")
-                Text(top == nil ? "今天 · 空档" : "最高优先级")
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundColor(Color(red: 0.04, green: 0.42, blue: 0.26))
-
-            if let top {
-                Text(top.text)
-                    .font(.system(size: 20, weight: .semibold))
-                Text(display.count > 1 ? "还剩 \(display.count - 1) 个任务，先专注搞定这件。" : "只剩这一件，做完就清空。")
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
-                HStack(spacing: 8) {
-                    Button {
-                        store.toggleTask(id: top.id)
-                    } label: {
-                        Label("完成这件", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .medium))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(Color(red: 0.04, green: 0.42, blue: 0.26))
-                            .foregroundColor(.white)
-                            .clipShape(Capsule())
-                    }
-                    if let deadline = top.deadline {
-                        Text(TodayLogic.relativeDeadline(deadline, today: today))
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    }
+        TimelineView(.periodic(from: .now, by: 60)) { clock in
+            let date = clock.date
+            let day = TodayLogic.todayKey(date)
+            let weekday = (Calendar.current.component(.weekday, from: date) + 5) % 7 + 1
+            let courses = store.todayCourses(weekday: weekday)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 23) {
+                    header(date)
+                    priorities(day)
+                    schedule(courses, date: date)
+                    weeklyProgress(date)
                 }
-            } else {
-                Text("今天没有硬安排")
-                    .font(.system(size: 20, weight: .semibold))
-                Text("没有课，也没有到期的事。适合推进一直拖着的那件。")
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
+                .frame(maxWidth: 600)
+                .padding(.horizontal, 20)
+                .padding(.leading, duoInset > 0 ? 38 : 0)
+                .padding(.trailing, duoInset)
+                .padding(.top, 20)
+                .padding(.bottom, 28)
+                .frame(maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.black.opacity(0.06), lineWidth: 1)
-        )
+        .background(wayPaper)
+        .sheet(item: $task) { TaskForm(item: $0, store: store) }
+        .sheet(item: $course) { CourseForm(course: $0, store: store) }
     }
 
-    @ViewBuilder
-    private var timeline: some View {
-        let courses = store.todayCourses(weekday: weekday)
-        VStack(alignment: .leading, spacing: 10) {
-            Text("今天的时间轴")
-                .font(.system(size: 15, weight: .semibold))
-            if courses.isEmpty {
-                Text("今天没有课。")
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
-            } else {
-                ForEach(courses) { course in
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(course.start)
-                                .font(.system(size: 13, weight: .medium))
-                                .monospacedDigit()
-                            Text(course.end)
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                                .monospacedDigit()
-                        }
-                        .frame(width: 48, alignment: .leading)
+    private func header(_ date: Date) -> some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(date, format: .dateTime.month().day().weekday(.wide))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(wayGreen)
+                Text("今天").font(.largeTitle.bold())
+            }
+            Spacer()
+            Button {
+                task = TaskItem(text: "", deadline: TodayLogic.todayKey(date))
+            } label: {
+                Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 46, height: 46)
+            }.buttonStyle(TodayAddStyle()).accessibilityLabel("新增今天的事项")
+        }
+    }
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(course.name)
-                                .font(.system(size: 15, weight: .medium))
-                            if !course.place.isEmpty {
-                                Text(course.place)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
+    private func priorities(_ day: String) -> some View {
+        let open = TodayLogic.rankedTasks(store.tasks, today: day)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("优先处理", systemImage: "sparkle").font(.headline).foregroundStyle(wayGreen)
+                Spacer()
+                Button("全部计划", action: openPlans).font(.subheadline)
+            }
+            if open.isEmpty {
+                Text("待办已清空").font(.title3.weight(.semibold))
+            } else {
+                ForEach(open.prefix(3)) { item in
+                    HStack(spacing: 10) {
+                        Button {
+                            store.toggleTask(id: item.id)
+                            if store.error == nil { completed = item }
+                        } label: {
+                            Image(systemName: "circle").font(.title3)
+                                .frame(width: 36, height: 44)
+                        }.buttonStyle(.plain).foregroundStyle(wayGreen)
+                            .accessibilityLabel("完成 " + item.text)
+                        Button { task = item } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.text).font(.body.weight(.medium)).foregroundStyle(.primary)
+                                if let deadline = item.deadline {
+                                    Text(TodayLogic.relativeDeadline(deadline, today: day))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                        }.buttonStyle(.plain)
+                    }.background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            if let completed {
+                HStack {
+                    Label("已完成 " + completed.text, systemImage: "checkmark").lineLimit(1)
+                    Spacer()
+                    Button("撤销") { Task { await restore(completed) } }.disabled(restoringTask)
+                }.font(.caption)
+            }
+        }
+        .padding(16)
+        .background(wayGreen.opacity(0.065), in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private func restore(_ item: TaskItem) async {
+        restoringTask = true
+        defer { restoringTask = false }
+        var restored = item
+        if let due = StudentReminder.date(day: item.deadline, time: item.time ?? "00:00"), due <= Date() {
+            restored.reminderEnabled = false
+        }
+        do {
+            try await StudentReminder.save(restored, in: store)
+            completed = nil
+        } catch { store.error = error.localizedDescription }
+    }
+
+    private func schedule(_ courses: [Course], date: Date) -> some View {
+        let time = StudentReminder.clock(date)
+        let next = courses.first { $0.start > time }?.id
+        return VStack(alignment: .leading, spacing: 9) {
+            Text("今日课程").font(.headline)
+            if courses.isEmpty { Text("今天没有课").font(.subheadline).foregroundStyle(.secondary) }
+            ForEach(courses) { item in
+                Button { course = item } label: {
+                    HStack(spacing: 11) {
+                        Text(item.start).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            .frame(width: 47, alignment: .leading)
+                        RoundedRectangle(cornerRadius: 2).fill(courseTint(item.color)).frame(width: 3, height: 30)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            if !item.place.isEmpty { Text(item.place).font(.caption).foregroundStyle(.secondary) }
                         }
                         Spacer()
+                        if time >= item.start && time < item.end {
+                            Text("上课中").font(.caption).foregroundStyle(wayGreen)
+                        } else if item.id == next {
+                            Text("下一节").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
-                    .padding(12)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
+                    .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 15))
+                }.buttonStyle(.plain).accessibilityHint("打开课程详情")
             }
         }
     }
 
-    private var weekProgress: some View {
-        let calendar = Calendar.current
-        let offset = (calendar.component(.weekday, from: Date()) + 5) % 7
-        let days = Set((0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - offset, to: Date()).map { TodayLogic.todayKey($0) } })
-        let thisWeek = store.tasks.filter { days.contains($0.deadline ?? "") }
-        let done = thisWeek.filter { $0.done }.count
-        let total = thisWeek.count
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("本周")
-                .font(.system(size: 15, weight: .semibold))
-            Text(total == 0 ? "还没有任务。" : "已完成 \(done) / \(total)")
-                .font(.system(size: 13))
-                .foregroundColor(.secondary)
+    private func weeklyProgress(_ date: Date) -> some View {
+        let days = Set(TodayLogic.weekDates(containing: date).map { TodayLogic.todayKey($0) })
+        let tasks = store.tasks.filter { days.contains($0.deadline ?? "") }
+        let done = tasks.filter(\.done).count
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("本周进度").font(.headline)
+                Spacer()
+                Text("\(done) / \(tasks.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            ProgressView(value: Double(done), total: Double(max(1, tasks.count))).tint(wayGreen)
         }
-        .padding(.top, 4)
     }
 }
 
-
+private struct TodayAddStyle: ButtonStyle {
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if #available(iOS 26.0, *) {
+            configuration.label.foregroundStyle(wayGreen).glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            configuration.label.foregroundStyle(wayGreen).background(.thinMaterial, in: Circle())
+        }
+    }
+}

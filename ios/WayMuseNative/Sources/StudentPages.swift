@@ -2,29 +2,48 @@ import SwiftUI
 import WayMuseContracts
 
 let wayPaper = Color(red: 1, green: 0.995, blue: 0.98)
+let wayGreen = Color(red: 3.0 / 255, green: 111.0 / 255, blue: 59.0 / 255)
 
 struct ReplyActions: View {
     let source: String
     let messageID: UUID
+    let receivedAt: Date?
+    @State private var taskToConfirm: TaskItem?
+    @State private var courseToConfirm: Course?
     @ObservedObject var store: StudentStore
     var showChoices: Bool = true
     let choose: (String) -> Void
 
     var body: some View {
-        let reply = ReplyParser.parse(source, today: TodayLogic.todayKey())
+        let reply = ReplyParser.parse(source, today: receivedAt.map { TodayLogic.todayKey($0) } ?? TodayLogic.todayKey())
         VStack(alignment: .leading, spacing: 10) {
             if let plot = LearningPlot.extract(source) { LearningPlotView(plot: plot) }
             ForEach(Array(reply.plans.enumerated()), id: \.offset) { index, plan in
                 let id = "\(messageID)-plan-\(index)"
-                Button("加入计划 · " + plan.title) {
-                    store.addTask(TaskItem(id: id, text: plan.title, deadline: plan.deadline, detail: ([plan.summary] + plan.steps).joined(separator: "\n"), time: plan.time))
-                }.disabled(store.tasks.contains { $0.id == id })
+                let saved = store.tasks.contains { $0.id == id }
+                Button {
+                    var task = TaskItem(id: id, text: plan.title, deadline: plan.deadline,
+                                        detail: ([plan.summary] + plan.steps).joined(separator: "\n"),
+                                        time: plan.time)
+                    if let seconds = plan.remindIn, let receivedAt {
+                        let due = receivedAt.addingTimeInterval(Double(seconds))
+                        task.deadline = TodayLogic.todayKey(due)
+                        task.time = StudentReminder.clock(due)
+                    }
+                    task.reminderEnabled = task.deadline != nil && task.time != nil
+                    taskToConfirm = task
+                } label: {
+                    Label(saved ? "已加入 · " + plan.title : "检查计划 · " + plan.title,
+                          systemImage: saved ? "checkmark.circle" : "checklist")
+                }.disabled(saved)
             }
             ForEach(Array(reply.deadlines.enumerated()), id: \.offset) { index, item in
                 let id = "\(messageID)-deadline-\(index)"
-                Button("记录截止日期 · " + item.title) {
-                    store.addTask(TaskItem(id: id, text: item.title, deadline: item.date, category: item.kind.rawValue, detail: item.scope, time: item.time, courseName: item.course, weight: item.weight))
-                }.disabled(store.tasks.contains { $0.id == id })
+                let saved = store.tasks.contains { $0.id == id }
+                Button(saved ? "已记录 · " + item.title : "检查截止日期 · " + item.title) {
+                    taskToConfirm = TaskItem(id: id, text: item.title, deadline: item.date, category: item.kind.rawValue,
+                                             detail: item.scope, time: item.time, courseName: item.course, weight: item.weight)
+                }.disabled(saved)
             }
             ForEach(Array(reply.memories.enumerated()), id: \.offset) { index, entry in
                 let id = "\(messageID)-memory-\(index)"
@@ -34,13 +53,15 @@ struct ReplyActions: View {
             }
             ForEach(Array(reply.courses.enumerated()), id: \.offset) { _, parsed in
                 let course = Course(name: parsed.name, weekday: parsed.weekday == 0 ? 7 : parsed.weekday, start: parsed.start, end: parsed.end, place: parsed.place, weeks: parsed.weeks ?? [])
-                Button("加入课表 · \(course.name) \(course.start)–\(course.end)") { store.importCourses([course]) }
+                Button("检查课程 · \(course.name) \(course.start)–\(course.end)") { courseToConfirm = course }
                     .disabled(store.contains(course))
             }
             if showChoices && !reply.choices.isEmpty {
                 ChoiceChips(choices: reply.choices, onPick: choose)
             }
         }
+        .sheet(item: $taskToConfirm) { TaskForm(item: $0, store: store) }
+        .sheet(item: $courseToConfirm) { CourseForm(course: $0, store: store) }
     }
 }
 
@@ -66,11 +87,7 @@ struct PlansNativeView: View {
         if day < today { return "已逾期" }
         return day == today ? "今天" : "接下来"
     }
-    private var week: [Date] {
-        let calendar = Calendar.current
-        let offset = (calendar.component(.weekday, from: Date()) + 5) % 7
-        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0-offset, to: Date()) }
-    }
+    private var week: [Date] { TodayLogic.weekDates(containing: Date()) }
     var body: some View {
         VStack(spacing: 0) {
             Picker("计划视图", selection: $timetable) { Text("任务").tag(false); Text("课表").tag(true) }
@@ -123,28 +140,6 @@ struct PlansNativeView: View {
     }
 }
 
-struct ScheduleRows: View {
-    @ObservedObject var store: StudentStore
-    let edit: (Course) -> Void
-    var body: some View {
-        ForEach(1...7, id: \.self) { day in
-            let items = store.todayCourses(weekday: day)
-            if !items.isEmpty {
-                Text("星期" + ["一","二","三","四","五","六","日"][day-1]).font(.headline)
-                ForEach(items) { course in
-                    Button { edit(course) } label: {
-                        VStack(alignment: .leading) {
-                            Text((course.starred ? "★ " : "") + course.name).foregroundStyle(courseTint(course.color))
-                            Text("\(course.start)–\(course.end)  \(course.place)").font(.caption)
-                            if !course.note.isEmpty { Text(course.note).font(.caption) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 private let palette = ["#036F3B", "#2865AC", "#AF6125", "#7252A3"]
 func courseTint(_ code: String?) -> Color {
     let rgb = UInt64((code ?? palette[0]).trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x036F3B
@@ -192,39 +187,82 @@ struct ExpandedSchedule: View {
 }
 
 struct TaskForm: View {
-    @State private var reminderProblem = ""
-    @State private var saving = false
     @State var item: TaskItem
     @ObservedObject var store: StudentStore
-    @Environment(\.dismiss) var dismiss
-    var body: some View {
-        NavigationView {
-            Form {
-                TextField("名称", text: $item.text)
-                TextField("截止日期 YYYY-MM-DD", text: Binding(get: { item.deadline ?? "" }, set: { item.deadline = $0.isEmpty ? nil : $0 }))
-                TextField("时间 HH:mm", text: Binding(get: { item.time ?? "" }, set: { item.time = $0.isEmpty ? nil : $0 }))
-                TextField("备注", text: Binding(get: { item.detail ?? "" }, set: { item.detail = $0 }))
-                Toggle("到时提醒", isOn: Binding(get: { item.reminderEnabled == true }, set: { item.reminderEnabled = $0 }))
-                if !reminderProblem.isEmpty { Text(reminderProblem).foregroundStyle(.red) }
-                if store.tasks.contains(where: { $0.id == item.id }) {
-                    Button("删除", role: .destructive) { store.deleteTask(id: item.id); dismiss() }
-                }
-            }.navigationTitle("编辑事项").toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("保存") {
-                    saving = true
-                    Task {
-                        defer { saving = false }
-                        do {
-                            if item.reminderEnabled == true { try await StudentReminder.schedule(item) }
-                            else { StudentReminder.cancel(item.id) }
-                            store.saveTask(item)
-                            if store.error == nil { dismiss() }
-                        } catch { reminderProblem = error.localizedDescription }
-                    }
-                }.disabled(saving || item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+    @Environment(\.dismiss) private var dismiss
+    @State private var saving = false
+    @State private var deleting = false
+    @State private var problem = ""
+
+    private var existing: Bool { store.tasks.contains { $0.id == item.id } }
+    private var date: Binding<Date> {
+        Binding(
+            get: { StudentReminder.date(day: item.deadline, time: item.time ?? "18:00") ?? Date() },
+            set: { date in
+                item.deadline = TodayLogic.todayKey(date)
+                if item.time != nil { item.time = StudentReminder.clock(date) }
             }
-        }.navigationViewStyle(.stack)
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名称", text: $item.text)
+                    TextField("备注", text: Binding(get: { item.detail ?? "" }, set: { item.detail = $0 }), axis: .vertical)
+                    if item.category == "assignment" || item.category == "exam" {
+                        TextField("课程", text: Binding(get: { item.courseName ?? "" }, set: { item.courseName = $0 }))
+                    }
+                }
+                Section("时间") {
+                    Toggle("设截止日期", isOn: Binding(get: { item.deadline != nil }, set: { enabled in
+                        item.deadline = enabled ? TodayLogic.todayKey() : nil
+                        if !enabled { item.time = nil; item.reminderEnabled = false }
+                    }))
+                    if item.deadline != nil {
+                        DatePicker("截止日期", selection: date, displayedComponents: .date)
+                        Toggle("设具体时间", isOn: Binding(get: { item.time != nil }, set: { enabled in
+                            item.time = enabled ? "18:00" : nil
+                            if !enabled { item.reminderEnabled = false }
+                        }))
+                    }
+                    if item.deadline != nil && item.time != nil {
+                        DatePicker("时间", selection: date, displayedComponents: .hourAndMinute)
+                        Toggle("到时提醒", isOn: Binding(get: { item.reminderEnabled == true }, set: { item.reminderEnabled = $0 }))
+                            .disabled(item.done)
+                    }
+                }
+                if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+                if existing { Button("删除事项", role: .destructive) { deleting = true } }
+            }
+            .disabled(saving)
+            .navigationTitle(existing ? "编辑事项" : "确认事项")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { Task { await save() } }
+                        .disabled(saving || item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .confirmationDialog("删除这个事项？", isPresented: $deleting) {
+                Button("删除事项", role: .destructive) {
+                    store.deleteTask(id: item.id)
+                    if store.error == nil { dismiss() }
+                }
+            }
+        }.interactiveDismissDisabled(saving)
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        problem = ""
+        do {
+            try await StudentReminder.save(item, in: store)
+            dismiss()
+        } catch { problem = error.localizedDescription }
     }
 }
 
@@ -232,6 +270,14 @@ struct CourseForm: View {
     @State var course: Course
     @ObservedObject var store: StudentStore
     var onSave: ((Course) -> Void)? = nil
+    @State private var deleting = false
+
+    private var existing: Bool { store.courses.contains { $0.id == course.id } }
+
+    private func clock(_ value: Binding<String>) -> Binding<Date> {
+        Binding(get: { StudentReminder.date(day: TodayLogic.todayKey(), time: value.wrappedValue) ?? Date() },
+                set: { value.wrappedValue = StudentReminder.clock($0) })
+    }
     @Environment(\.dismiss) var dismiss
     private var valid: Bool {
         let pattern = #"^([01][0-9]|2[0-3]):[0-5][0-9]$"#
@@ -241,9 +287,13 @@ struct CourseForm: View {
         NavigationView {
             Form {
                 TextField("课程", text: $course.name)
-                Stepper("星期 \(course.weekday)", value: $course.weekday, in: 1...7)
-                TextField("开始 HH:mm", text: $course.start)
-                TextField("结束 HH:mm", text: $course.end)
+                Picker("星期", selection: $course.weekday) {
+                    ForEach(Array(["一","二","三","四","五","六","日"].enumerated()), id: \.offset) { index, day in
+                        Text("周" + day).tag(index + 1)
+                    }
+                }
+                DatePicker("开始", selection: clock($course.start), displayedComponents: .hourAndMinute)
+                DatePicker("结束", selection: clock($course.end), displayedComponents: .hourAndMinute)
                 TextField("教室", text: $course.place)
                 DisclosureGroup(course.weeks.isEmpty ? "上课周次 · 每周" : "上课周次 · " + course.weeks.sorted().map(String.init).joined(separator: ",")) {
                     Button("每周上课") { course.weeks = [] }
@@ -262,13 +312,19 @@ struct CourseForm: View {
                         Text(["绿色","蓝色","橙色","紫色"][i]).tag(Optional(code))
                     }
                 }
+                if onSave == nil && existing { Button("删除课程", role: .destructive) { deleting = true } }
+            }.confirmationDialog("删除这节课？", isPresented: $deleting) {
+                Button("删除课程", role: .destructive) {
+                    store.deleteCourse(id: course.id)
+                    if store.error == nil { dismiss() }
+                }
             }.navigationTitle("课程详情").toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("保存") {
                     if let onSave { onSave(course) }
-                    else if store.courses.contains(where: { $0.id == course.id }) { store.updateCourse(course) }
-                    else { store.addCourse(course) }
-                    dismiss()
+                    else if existing { store.updateCourse(course) }
+                    else { store.importCourses([course]) }
+                    if onSave != nil || store.error == nil { dismiss() }
                 }.disabled(!valid) }
             }
         }.navigationViewStyle(.stack)
@@ -304,17 +360,22 @@ struct ScheduleImport: View {
                     TextEditor(text: $input).frame(minHeight: 100).onChange(of: input) { _ in rows = []; errors = [] }
                     Button("预览") { preview() }
                 }
-                if !errors.isEmpty { Section("请修正这些行") { Text(errors.joined(separator: "\n")) } }
+                if !errors.isEmpty { Section("未能识别") { Text(errors.joined(separator: "\n")) } }
                 Section("点击课程可修正") {
                     ForEach(rows) { c in Button("\(c.name)  \(c.start)–\(c.end)") { editing = c } }
                 }
-                Button("确认导入") { store.importCourses(rows); dismiss() }.disabled(rows.isEmpty || !errors.isEmpty)
+                Button(errors.isEmpty ? "确认导入 \(rows.count) 节" : "仅导入已识别的 \(rows.count) 节") {
+                    store.importCourses(rows)
+                    if store.error == nil { dismiss() }
+                }.disabled(rows.isEmpty || recognizing)
             }.navigationTitle("导入课表").toolbar { Button("关闭") { dismiss() } }
         }.navigationViewStyle(.stack).sheet(isPresented: $selectingImage) {
             PhotoInput { image in
                 selectingImage = false
                 guard let image else { return }
                 recognizing = true
+                rows = []
+                errors = []
                 Task {
                     defer { recognizing = false }
                     do {
@@ -365,13 +426,13 @@ struct MemoryForm: View {
             Form {
                 TextEditor(text: $memory.text).frame(minHeight: 130)
                 if store.memories.contains(where: { $0.id == memory.id }) {
-                    Button("删除记忆", role: .destructive) { store.deleteMemory(id: memory.id); dismiss() }
+                    Button("删除记忆", role: .destructive) { store.deleteMemory(id: memory.id); if store.error == nil { dismiss() } }
                 }
             }.navigationTitle("记忆").toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("保存") {
                     if store.memories.contains(where: { $0.id == memory.id }) { store.updateMemory(memory) } else { store.addMemory(memory) }
-                    dismiss()
+                    if store.error == nil { dismiss() }
                 }.disabled(memory.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
             }
         }.navigationViewStyle(.stack)

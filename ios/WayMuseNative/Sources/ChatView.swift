@@ -107,6 +107,7 @@ struct ChatView: View {
                                     ReplyActions(
                                         source: source,
                                         messageID: message.id,
+                                        receivedAt: message.createdAt,
                                         store: store,
                                         showChoices: message.id == session.messages.last?.id && !session.isSending
                                     ) { choice in Task { await session.send(choice, context: store.context) } }
@@ -172,6 +173,10 @@ struct ChatView: View {
                     let query = search && !draft.isEmpty ? draft : nil
                     search = false
                     let outgoing = draft + (attachment.map { "\n【附件：" + attachmentName + "】\n" + $0 } ?? "")
+                    guard outgoing.utf16.count <= 40_000 else {
+                        session.errorMessage = "消息太长，请删减后再发送。"
+                        return
+                    }
                     attachment = nil
                     draft = ""
                     Task { await session.send(outgoing, context: store.context, searchQuery: query) }

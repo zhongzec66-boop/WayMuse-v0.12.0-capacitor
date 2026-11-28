@@ -109,7 +109,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/screenshots"
           for PAGE in chat today courses memories; do
             xcrun simctl terminate "$DEVICE" app.waymuse.student || true
-            xcrun simctl launch "$DEVICE" app.waymuse.student --preview-page "$PAGE"
+            xcrun simctl launch "$DEVICE" app.waymuse.student --preview-page "$PAGE" --preview-student-data
             sleep 3
             xcrun simctl io "$DEVICE" screenshot "$GITHUB_WORKSPACE/screenshots/$PAGE.png"
           done

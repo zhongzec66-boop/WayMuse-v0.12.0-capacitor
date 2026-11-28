@@ -8,6 +8,12 @@ import Foundation
 // 3. 其次有截止日期（>= 今天），按日期升序
 // 4. 最后没有截止日期，保持原数组顺序
 enum TodayLogic {
+    static func weekDates(containing date: Date) -> [Date] {
+        let calendar = Calendar.current
+        let offset = (calendar.component(.weekday, from: date) + 5) % 7
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - offset, to: date) }
+    }
+
     /// 今天的本地日期字符串，形如 "2026-11-16"
     static func todayKey(_ date: Date = Date()) -> String {
         let formatter = DateFormatter()
