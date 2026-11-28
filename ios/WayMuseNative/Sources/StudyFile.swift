@@ -40,8 +40,10 @@ enum StudyFile {
             var decoded = ""
             if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
                 decoded = utf8
-            } else {
-                if let any = try? String(contentsOf: url, usedEncoding: nil) { decoded = any }
+            } else if let data = try? Data(contentsOf: url),
+                      let latin = String(data: data, encoding: .isoLatin1) {
+                // 非 UTF-8 的纯文本（如 GBK）用 Latin-1 兜底，至少不空
+                decoded = latin
             }
             text = decoded
         }
