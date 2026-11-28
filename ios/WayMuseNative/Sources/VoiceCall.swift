@@ -101,7 +101,7 @@ struct VoiceCall: View {
         input.stop()
         let spoken = input.transcript
         input.transcript = ""
-        await session.send(spoken, context: store.context)
+        await session.send(spoken, context: store.context, voiceReply: true)
         guard !ended, session.errorMessage == nil, let reply = session.messages.last, reply.role == .assistant else { return }
         session.speak(reply)
     }
@@ -140,3 +140,4 @@ struct VoiceCall: View {
         }
     }
 }
+

@@ -5,6 +5,7 @@ struct ChatMessage: Identifiable, Codable {
     enum Role: String, Codable { case user, assistant }
     let id: UUID
     let role: Role
+    var voiceReply: Bool?
     var source: String?
     var text: String
 
@@ -81,6 +82,9 @@ final class ChatSession: ObservableObject {
             }
             do {
                 var remaining = message.text[...]
+                var segment = 0
+                let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("WayMuseVoice", isDirectory: true)
+                try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
                 while !remaining.isEmpty {
                     try Task.checkCancellation()
                     let prefix = remaining.prefix(240)
@@ -88,7 +92,15 @@ final class ChatSession: ObservableObject {
                     let text = String(remaining[..<end])
                     remaining = remaining[end...]
                     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-                    let data = try await voiceData(text, retry: true)
+                    let url = cache.appendingPathComponent("\(message.id.uuidString)-\(segment).mp3")
+                    segment += 1
+                    let data: Data
+                    if let saved = try? Data(contentsOf: url), !saved.isEmpty { data = saved }
+                    else {
+                        data = try await voiceData(text, retry: true)
+                        try Task.checkCancellation()
+                        try? data.write(to: url, options: .atomic)
+                    }
                     try Task.checkCancellation()
                     let audio = try AVAudioPlayer(data: data)
                     try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
@@ -206,7 +218,7 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    func send(_ rawText: String, context: String = "") async {
+    func send(_ rawText: String, context: String = "", voiceReply: Bool = false) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
         errorMessage = nil
@@ -223,6 +235,7 @@ final class ChatSession: ObservableObject {
 
         do {
             try await streamReply(at: responseIndex, retryAuth: true, context: context)
+            messages[responseIndex].voiceReply = voiceReply || UserDefaults.standard.bool(forKey: "agentVoiceReplies")
             if messages[responseIndex].source == nil && messages[responseIndex].text.isEmpty { throw ChatFailure.noContent }
         } catch {
             // 没拿到任何内容才移除占位气泡；有部分内容则保留，并明确提示「不完整」。
@@ -401,6 +414,7 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
 
 
 

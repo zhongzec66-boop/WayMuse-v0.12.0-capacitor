@@ -63,7 +63,7 @@ struct ChatView: View {
                                 }
                                 if message.role == .assistant && !message.text.isEmpty && (!session.isSending || session.messages.last?.id != message.id) {
                                     Button { session.speak(message) } label: {
-                                        Label(session.speakingID == message.id ? "停止播放" : "听语音", systemImage: session.speakingID == message.id ? "stop.fill" : "waveform")
+                                        Label(session.speakingID == message.id ? "停止播放" : (message.voiceReply == true ? "播放语音消息" : "听语音"), systemImage: session.speakingID == message.id ? "stop.fill" : "waveform")
                                     }.font(.caption).buttonStyle(.bordered)
                                 }
                                 if let source = message.source { ReplyActions(source: source, messageID: message.id, store: store) { choice in Task { await session.send(choice, context: store.context) } } }
@@ -164,6 +164,7 @@ private struct ComposerGlass: ViewModifier {
         }
     }
 }
+
 
 
 
