@@ -104,7 +104,7 @@ struct MainShell: View {
                 case .today: PlaceholderPage(title: "Today", detail: "今日计划正在接入真实数据。")
                 case .courses: PlaceholderPage(title: "计划", detail: "计划与课表正在接入真实数据。")
                 case .memories: PlaceholderPage(title: "记忆", detail: "记忆管理正在接入真实数据。")
-                case .settings: PlaceholderPage(title: "助理", detail: "助理功能正在接入原生版。")
+                case .settings: SettingsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -123,7 +123,7 @@ struct MainShell: View {
                         .frame(height: 50)
                         .background(page == item ? Color.accentColor.opacity(0.13) : .clear, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TabPressStyle())
                 .accessibilityLabel(item.rawValue)
                 .accessibilityAddTraits(page == item ? .isSelected : [])
             }
@@ -299,7 +299,7 @@ struct MainShell: View {
             .background(page == item ? Color.accentColor.opacity(0.13) : Color.clear)
             .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TabPressStyle())
         .accessibilityLabel(item.rawValue)
         .accessibilityAddTraits(page == item ? .isSelected : [])
     }
@@ -309,7 +309,7 @@ private struct TabGlass: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content.background(.ultraThinMaterial, in: Capsule())
         }
@@ -320,7 +320,7 @@ private struct RailGlass: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content.background(.ultraThinMaterial, in: Capsule())
         }
@@ -352,5 +352,15 @@ private struct SettingsView: View {
                 Button("刷新额度") { Task { await session.refreshQuota() } }
             }
         }
+    }
+}
+private struct TabPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.92 : 1))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
