@@ -41,7 +41,7 @@ struct WayMuseLiveActivity: Widget {
                         .font(.headline)
                     if let due = WayMuseDate.parse(context.state.dueAt) {
                         // 系统自己走秒，App 不在前台也不会停
-                        Text(timerInterval: Date()...due, countsDown: true)
+                        Text(timerInterval: min(Date(), due)...due, countsDown: true)
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -70,7 +70,7 @@ struct WayMuseLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if let due = WayMuseDate.parse(context.state.dueAt) {
-                        Text(timerInterval: Date()...due, countsDown: true)
+                        Text(timerInterval: min(Date(), due)...due, countsDown: true)
                             .font(.caption2)
                             .monospacedDigit()
                     } else {

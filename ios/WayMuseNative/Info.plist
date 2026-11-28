@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleDisplayName</key><string>WayMuse</string>
+  <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+  <key>NSHealthShareUsageDescription</key><string>由你选择是否在记忆页查看今天的步数、昨夜睡眠和静息心率。</string>
+  <key>NSMicrophoneUsageDescription</key><string>用于和 WayMuse 语音对话。</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>将你在通话中说的话转成文字。</string>
+  <key>NSSupportsLiveActivities</key><true/>
+  <key>UILaunchScreen</key><dict/>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
+</dict></plist>
+
+
+
