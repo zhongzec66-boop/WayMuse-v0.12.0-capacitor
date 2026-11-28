@@ -89,6 +89,7 @@ struct MemoryItem: Identifiable, Codable, Hashable {
     var id: String
     var text: String
     /// normal / emotion / habit
+    var shareWithAgent: Bool?
     var kind: String
     var createdAt: Date
 
@@ -104,5 +105,6 @@ struct MemoryItem: Identifiable, Codable, Hashable {
         self.createdAt = createdAt
     }
 }
+
 
 

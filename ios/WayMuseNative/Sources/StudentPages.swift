@@ -7,6 +7,7 @@ struct ReplyActions: View {
     let source: String
     let messageID: UUID
     @ObservedObject var store: StudentStore
+    var showChoices: Bool = true
     let choose: (String) -> Void
 
     var body: some View {
@@ -36,8 +37,8 @@ struct ReplyActions: View {
                 Button("加入课表 · \(course.name) \(course.start)–\(course.end)") { store.importCourses([course]) }
                     .disabled(store.contains(course))
             }
-            ForEach(Array(reply.choices.enumerated()), id: \.offset) { _, choice in
-                Button(choice) { choose(choice) }
+            if showChoices && !reply.choices.isEmpty {
+                ChoiceChips(choices: reply.choices, onPick: choose)
             }
         }
     }
@@ -55,27 +56,65 @@ struct PlansNativeView: View {
     @State private var course: Course?
     @State private var importing = false
     @State private var expanded = false
+    @State private var timetable = false
+    private var today: String { TodayLogic.todayKey() }
+    private func group(_ item: TaskItem) -> String {
+        if item.done { return "已完成" }
+        if item.category == "assignment" { return "作业" }
+        if item.category == "exam" { return "考试" }
+        guard let day = item.deadline, !day.isEmpty else { return "没定时间" }
+        if day < today { return "已逾期" }
+        return day == today ? "今天" : "接下来"
+    }
+    private var week: [Date] {
+        let calendar = Calendar.current
+        let offset = (calendar.component(.weekday, from: Date()) + 5) % 7
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0-offset, to: Date()) }
+    }
     var body: some View {
-        List {
-            ForEach(["task","assignment","exam"], id: \.self) { group in
-                let title = ["task":"待办","assignment":"作业","exam":"考试"][group] ?? group
-                Section(title) {
-                    ForEach(store.tasks.filter { ($0.category ?? "task") == group || (group == "task" && !["assignment","exam"].contains($0.category ?? "")) }) { item in
+        VStack(spacing: 0) {
+            Picker("计划视图", selection: $timetable) { Text("任务").tag(false); Text("课表").tag(true) }
+                .pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 8)
+            List {
+                if timetable {
+                    Section("本周课程") {
                         HStack {
-                            Button { store.toggleTask(id: item.id) } label: { Image(systemName: item.done ? "checkmark.circle.fill" : "circle") }.buttonStyle(.borderless)
-                            Button { task = item } label: { VStack(alignment: .leading) { Text(item.text); if let date = item.deadline { Text(date + " " + (item.time ?? "")).font(.caption) } } }
+                            Button("录入一节课") { course = Course(name: "", weekday: 1,start:"08:00",end:"09:40") }.buttonStyle(.borderless)
+                            Spacer()
+                            Button("批量导入") { importing = true }.buttonStyle(.borderless)
+                        }
+                        Button("展开周课表") { expanded = true }
+                    }
+                    ScheduleRows(store: store) { course = $0 }
+                } else {
+                    let dates = Set(week.map { TodayLogic.todayKey($0) })
+                    let due = store.tasks.filter { dates.contains($0.deadline ?? "") }
+                    Section("本周进度") {
+                        HStack { Text("已完成"); Spacer(); Text("\(due.filter(\.done).count) / \(due.count)") }
+                        ProgressView(value: Double(due.filter(\.done).count), total: Double(max(1,due.count)))
+                        HStack { ForEach(week,id:\.self) { day in
+                            VStack { Text(day,format:.dateTime.weekday(.narrow)); Text(day,format:.dateTime.day()) }.font(.caption).frame(maxWidth:.infinity).foregroundStyle(Calendar.current.isDateInToday(day) ? Color.accentColor : .secondary)
+                        } }
+                    }
+                    Menu("添加事项") {
+                        ForEach(["待办","作业","考试"],id:\.self) { name in
+                            Button(name) { task = TaskItem(text:"", category: ["作业":"assignment","考试":"exam"][name] ?? "task") }
                         }
                     }
-                    Button("添加" + title) { task = TaskItem(text: "", category: group) }
+                    ForEach(["作业","考试","已逾期","今天","接下来","没定时间","已完成"],id:\.self) { title in
+                        let items = store.tasks.filter { group($0) == title }.sorted { ($0.deadline ?? "", $0.time ?? "") < ($1.deadline ?? "", $1.time ?? "") }
+                        if !items.isEmpty {
+                            Section(title) { ForEach(items) { item in
+                                HStack {
+                                    Button { store.toggleTask(id:item.id) } label: { Image(systemName:item.done ? "checkmark.circle.fill":"circle") }.buttonStyle(.borderless).accessibilityLabel(item.done ? "恢复待办":"标为完成")
+                                    Button { task = item } label: { VStack(alignment:.leading) { Text(item.text); if let date = item.deadline { Text(date + " " + (item.time ?? "")).font(.caption) } } }
+                                }
+                            } }
+                        }
+                    }
+                    FocusSession()
                 }
-            }
-            FocusSession()
-            Section("课表") {
-                Button("展开周课表") { expanded = true }
-                Button("导入课表") { importing = true }
-                Button("添加课程") { course = Course(name: "", weekday: 1, start: "08:00", end: "09:40") }
-                ScheduleRows(store: store) { course = $0 }
-            }
+            }.scrollContentBackground(.hidden)
         }
         .sheet(item: $task) { TaskForm(item: $0, store: store) }
         .sheet(item: $course) { CourseForm(course: $0, store: store) }
@@ -339,6 +378,7 @@ struct MemoryForm: View {
         }.navigationViewStyle(.stack)
     }
 }
+
 
 
 

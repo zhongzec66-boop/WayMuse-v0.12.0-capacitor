@@ -7,7 +7,7 @@ name: Build unsigned native IPA
 
 on:
   push:
-    branches: [feat/swiftui-integration]
+    branches: [feat/native-layout-parity]
   workflow_dispatch:
     inputs:
       ref:

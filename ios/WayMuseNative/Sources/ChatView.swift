@@ -17,24 +17,53 @@ struct ChatView: View {
     private let paper = wayPaper
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: -6) {
-                CompanionAvatar(size: 36).zIndex(1)
-                Text("WayMuse")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 6)
-                    .modifier(ComposerGlass())
+        // 消息列表铺满整个区域，顶栏和输入框作为“叠在上面”的浮层（safeAreaInset），
+        // 这样内容会滚到玻璃下面，玻璃才有东西可以透出来。
+        messagesArea
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .safeAreaInset(edge: .bottom, spacing: 0) { composerArea }
+            .background(paper)
+            .fileImporter(isPresented: $attaching, allowedContentTypes: [.plainText,.pdf,UTType(filenameExtension: "md") ?? .plainText]) { result in
+                do {
+                    let url = try result.get()
+                    attachment = try StudyFile.read(url)
+                    attachmentName = url.lastPathComponent
+                } catch { session.errorMessage = error.localizedDescription }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 3)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        if session.messages.isEmpty && !composerFocused { Text("今天想聊些什么？").frame(maxWidth: .infinity).padding(.top, 40) }
-                        ForEach(session.messages) { message in
-                            if !message.text.isEmpty || message.source != nil {
-                                VStack(alignment: .leading, spacing: 8) {
+            // 通话页用全屏覆盖，避免 sheet 顶部露出灰色底。
+            .fullScreenCover(isPresented: $calling) {
+                VoiceCall()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(paper.ignoresSafeArea())
+            }
+    }
+
+    private var header: some View {
+        VStack(spacing: -6) {
+            CompanionAvatar(size: 36).zIndex(1)
+            Text("WayMuse")
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 6)
+                .modifier(ComposerGlass())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 3)
+    }
+
+    private var messagesArea: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if session.messages.isEmpty && !composerFocused { Text("今天想聊些什么？").frame(maxWidth: .infinity).padding(.top, 40) }
+                    ForEach(session.messages) { message in
+                        if !message.text.isEmpty || message.source != nil {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if message.role == .assistant, let hits = message.references {
+                                    Label(hits.isEmpty ? "没有找到相关资料" : "已搜索到 \(hits.count) 条相关资料", systemImage: "magnifyingglass")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                                 Group {
                                     if message.role == .user {
                                         HStack {
@@ -70,28 +99,39 @@ struct ChatView: View {
                                 if let hits = message.references {
                                     ForEach(hits) { hit in Link(hit.title, destination: hit.url).font(.caption) }
                                 }
-                                if let source = message.source { ReplyActions(source: source, messageID: message.id, store: store) { choice in Task { await session.send(choice, context: store.context) } } }
+                                if let source = message.source {
+                                    ReplyActions(
+                                        source: source,
+                                        messageID: message.id,
+                                        store: store,
+                                        showChoices: message.id == session.messages.last?.id && !session.isSending
+                                    ) { choice in Task { await session.send(choice, context: store.context) } }
                                 }
-                                .id(message.id)
                             }
-                        }
-                        if session.isSending {
-                            ProgressView("正在回复")
-                                .font(.footnote)
-                                .id("progress")
+                            .id(message.id)
                         }
                     }
-                    .padding(.bottom, 10)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .padding(.trailing, duoInset)
+                    if session.isSending {
+                        ProgressView(session.isSearching ? "正在搜索资料" : "正在回复")
+                            .font(.footnote)
+                            .id("progress")
+                    }
                 }
-                .background(paper)
-                .onChange(of: session.messages.last?.text) { _ in
-                    if let last = session.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
-                }
+                .padding(.bottom, 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .padding(.trailing, duoInset)
             }
+            .modifier(SoftScrollEdges())
+            .background(paper)
+            .onChange(of: session.messages.last?.text) { _ in
+                if let last = session.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+            }
+        }
+    }
 
+    private var composerArea: some View {
+        VStack(spacing: 0) {
             if let error = session.errorMessage {
                 Text(error)
                     .font(.footnote)
@@ -143,22 +183,8 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.trailing, duoInset)
             .padding(.vertical, 8)
-            .background {
-                Rectangle().fill(.ultraThinMaterial)
-                    .mask(LinearGradient(colors: [.clear, .white.opacity(0.5)], startPoint: .top, endPoint: .bottom))
-            }
         }
-        .background(paper)
-        .fileImporter(isPresented: $attaching, allowedContentTypes: [.plainText,.pdf,UTType(filenameExtension: "md") ?? .plainText]) { result in
-            do {
-                let url = try result.get()
-                attachment = try StudyFile.read(url)
-                attachmentName = url.lastPathComponent
-            } catch { session.errorMessage = error.localizedDescription }
-        }
-        .sheet(isPresented: $calling) { VoiceCall() }
     }
-
 }
 
 private struct ComposerGlass: ViewModifier {
@@ -172,8 +198,14 @@ private struct ComposerGlass: ViewModifier {
     }
 }
 
-
-
-
-
-
+/// iOS 26：内容滚到顶栏/输入框下面时用系统的柔和渐隐，而不是一刀切。
+private struct SoftScrollEdges: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectStyle(.soft, for: .vertical)
+        } else {
+            content
+        }
+    }
+}

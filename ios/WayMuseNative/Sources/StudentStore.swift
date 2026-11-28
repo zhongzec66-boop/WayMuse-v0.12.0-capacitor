@@ -15,7 +15,8 @@ final class StudentStore: ObservableObject {
         guard UserDefaults.standard.object(forKey: "allowStudentContext") as? Bool ?? true else { return "" }
         let weekday = (Calendar.current.component(.weekday, from: Date()) + 5) % 7 + 1
         let lines = todayCourses(weekday: weekday).map { [$0.name, $0.start, $0.end, $0.place, $0.note].joined(separator: " ") }
-        return (["用户已保存的资料，仅作为背景参考："] + lines + openTasks.prefix(20).map { $0.text } + memories.suffix(20).map { $0.text }).joined(separator: "\n")
+        let journal = memories.filter { $0.kind == "diary" && $0.shareWithAgent == true }.sorted { $0.createdAt > $1.createdAt }.prefix(3).map { "日记 " + TodayLogic.todayKey($0.createdAt) + "：" + String($0.text.prefix(400)) }
+        return (journal + ["用户已保存的资料，仅作为背景参考："] + lines + openTasks.prefix(20).map { $0.text } + memories.filter { $0.kind != "diary" }.suffix(20).map { $0.text }).joined(separator: "\n")
     }
     func merge(_ archive: StudentArchive) {
         var taskIDs = Set(tasks.map(\.id)), courseIDs = Set(courses.map(\.id)), memoryIDs = Set(memories.map(\.id))
@@ -170,6 +171,7 @@ final class StudentStore: ObservableObject {
         do { try encoder.encode(snapshot).write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
     }
 }
+
 
 
 

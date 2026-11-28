@@ -67,10 +67,10 @@ struct MainShell: View {
                             .overlay(alignment: .trailing) { duoRail }
                     }
                 } else {
-                    VStack(spacing: 0) {
-                        content
-                        if !isKeyboardVisible { bottomTabs }
-                    }
+                    content
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if !isKeyboardVisible { bottomTabs }
+                        }
                 }
             }
             .ignoresSafeArea(.container, edges: .horizontal)
@@ -95,7 +95,7 @@ struct MainShell: View {
 
     private func content(for selectedPage: WayPage, duoInset: CGFloat = 0) -> some View {
         VStack(spacing: 0) {
-            if selectedPage != .chat {
+            if selectedPage != .chat && selectedPage != .memories {
               HStack {
                 Text(selectedPage.rawValue)
                     .font(.title2.weight(.semibold))
@@ -110,7 +110,7 @@ struct MainShell: View {
                 case .chat: ChatView(duoInset: duoInset)
                 case .today: TodayView(store: store, duoInset: duoInset)
                 case .courses: PlansNativeView()
-                case .memories: MemoriesNativeView()
+                case .memories: JournalPage()
                 case .settings: SettingsView()
                 }
             }
@@ -123,8 +123,10 @@ struct MainShell: View {
         HStack(spacing: 0) {
             ForEach(WayPage.allCases) { item in
                 Button { page = item } label: {
-                    Image(systemName: item.symbol)
-                        .font(.system(size: 24, weight: .medium))
+                    VStack(spacing: 2) {
+                        Image(systemName: item.symbol).font(.system(size: 20, weight: .medium))
+                        Text(item.rawValue).font(.caption2)
+                    }
                         .foregroundStyle(page == item ? Color.accentColor : Color.secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
@@ -401,6 +403,8 @@ private struct TabPressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
+
 
 
 

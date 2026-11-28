@@ -55,6 +55,7 @@ final class ChatSession: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var threads: [ChatThread] = []
     @Published private(set) var isSending = false
+    @Published private(set) var isSearching = false
     @Published var errorMessage: String?
     @Published var displayName: String {
         didSet { UserDefaults.standard.set(displayName, forKey: "waymuseDisplayName") }
@@ -236,6 +237,8 @@ final class ChatSession: ObservableObject {
 
         do {
             if let searchQuery {
+                isSearching = true
+                defer { isSearching = false }
                 let hits = try await StudySearch.search(searchQuery)
                 messages[responseIndex].references = hits
             }
