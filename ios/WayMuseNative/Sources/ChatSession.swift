@@ -119,7 +119,7 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    func send(_ rawText: String) async {
+    func send(_ rawText: String, context: String = "") async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
         errorMessage = nil
@@ -135,7 +135,7 @@ final class ChatSession: ObservableObject {
         messages.append(ChatMessage(role: .assistant, text: ""))
 
         do {
-            try await streamReply(at: responseIndex, retryAuth: true)
+            try await streamReply(at: responseIndex, retryAuth: true, context: context)
             if messages[responseIndex].text.isEmpty { throw ChatFailure.noContent }
         } catch {
             // 没拿到任何内容才移除占位气泡；有部分内容则保留，并明确提示「不完整」。
@@ -150,13 +150,14 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    private func streamReply(at index: Int, retryAuth: Bool) async throws {
+    private func streamReply(at index: Int, retryAuth: Bool, context: String) async throws {
         if accessToken == nil { try await signInAsGuest() }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/ai/chat"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
-        let history = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
+        var history = messages.prefix(index).map { ["role": $0.role.rawValue, "content": $0.text] }
+        if !context.isEmpty { history.insert(["role": "system", "content": context], at: 0) }
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
@@ -173,7 +174,7 @@ final class ChatSession: ObservableObject {
             if http.statusCode == 401 && retryAuth {
                 accessToken = nil
                 try await signInAsGuest()
-                try await streamReply(at: index, retryAuth: false)
+                try await streamReply(at: index, retryAuth: false, context: context)
                 return
             }
 

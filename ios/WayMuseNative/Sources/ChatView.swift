@@ -1,31 +1,31 @@
 import SwiftUI
+import UIKit
 
 struct ChatView: View {
     let duoInset: CGFloat
+    @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
     private let brand = Color(red: 3.0 / 255, green: 111.0 / 255, blue: 59.0 / 255)
-    private let paper = Color(red: 248.0 / 255, green: 243.0 / 255, blue: 232.0 / 255)
+    private let paper = wayPaper
 
     var body: some View {
         VStack(spacing: 0) {
-            if !session.messages.isEmpty || composerFocused || session.isSending {
-                VStack(spacing: 0) {
-                    wayFace(size: 40)
-                        .zIndex(1)
-                    statusPill
-                        .padding(.top, -8)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.trailing, duoInset)
-                .padding(.vertical, 8)
-                .background { Rectangle().fill(.ultraThinMaterial).opacity(0.4) }
+            VStack(spacing: -6) {
+                wayFace(size: 36).zIndex(1)
+                Text("WayMuse")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 6)
+                    .modifier(ComposerGlass())
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 3)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        if session.messages.isEmpty && !composerFocused { welcome }
+                        if session.messages.isEmpty && !composerFocused { Text("今天想聊些什么？").frame(maxWidth: .infinity).padding(.top, 40) }
                         ForEach(session.messages) { message in
                             if !message.text.isEmpty {
                                 Group {
@@ -43,6 +43,10 @@ struct ChatView: View {
                                         }
                                     } else {
                                         Text(message.text)
+                                            .contextMenu {
+                                                Button("保存为记忆") { store.saveMemory(NativeMemory(text: message.text)) }
+                                                Button("复制") { UIPasteboard.general.string = message.text }
+                                            }
                                             .font(.system(size: 16.5))
                                             .lineSpacing(4)
                                             .textSelection(.enabled)
@@ -60,12 +64,13 @@ struct ChatView: View {
                                 .id("progress")
                         }
                     }
+                    .padding(.bottom, 10)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
                     .padding(.trailing, duoInset)
                 }
                 .background(paper)
-                .onChange(of: session.messages.count) { _ in
+                .onChange(of: session.messages.last?.text) { _ in
                     if let last = session.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
@@ -97,7 +102,7 @@ struct ChatView: View {
                 Button {
                     let outgoing = draft
                     draft = ""
-                    Task { await session.send(outgoing) }
+                    Task { await session.send(outgoing, context: store.context) }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
@@ -112,24 +117,12 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.trailing, duoInset)
             .padding(.vertical, 8)
-            .background { Rectangle().fill(.ultraThinMaterial).opacity(0.4) }
+            .background {
+                Rectangle().fill(.ultraThinMaterial)
+                    .mask(LinearGradient(colors: [.clear, .white.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+            }
         }
         .background(paper)
-    }
-
-    private var welcome: some View {
-        VStack(spacing: 0) {
-            wayFace(size: 56)
-                .zIndex(1)
-            statusPill
-                .padding(.top, -12)
-            Text("今天想聊些什么？")
-                .font(.title3.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.top, 16)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 92)
     }
 
     private func wayFace(size: CGFloat) -> some View {
@@ -141,26 +134,6 @@ struct ChatView: View {
             .accessibilityLabel("WayMuse 头像")
     }
 
-    private var statusPill: some View {
-        VStack(spacing: 2) {
-            Text("WayMuse")
-                .font(.system(size: 15, weight: .semibold))
-            HStack(spacing: 5) {
-                if session.isSending {
-                    ProgressView()
-                        .controlSize(.mini)
-                }
-                Text(session.isSending ? "梳理中" : (draft.isEmpty ? "随时陪你聊聊" : "输入中"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 9)
-        .modifier(ComposerGlass())
-        .accessibilityLabel(session.isSending ? "WayMuse 正在梳理" : "WayMuse")
-    }
 }
 
 private struct ComposerGlass: ViewModifier {
