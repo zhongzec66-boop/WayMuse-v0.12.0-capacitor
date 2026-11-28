@@ -110,7 +110,7 @@ struct PlansNativeView: View {
                         HStack { Text("已完成"); Spacer(); Text("\(due.filter(\.done).count) / \(due.count)") }
                         ProgressView(value: Double(due.filter(\.done).count), total: Double(max(1,due.count)))
                         HStack { ForEach(week,id:\.self) { day in
-                            VStack { Text(day,format:.dateTime.weekday(.narrow)); Text(day,format:.dateTime.day()) }.font(.caption).frame(maxWidth:.infinity).foregroundStyle(Calendar.current.isDateInToday(day) ? Color.accentColor : .secondary)
+                            VStack { Text(day, format: .dateTime.weekday(.narrow).locale(Locale(identifier: "zh_CN"))); Text(day,format:.dateTime.day()) }.font(.caption).frame(maxWidth:.infinity).foregroundStyle(Calendar.current.isDateInToday(day) ? wayGreen : .secondary)
                         } }
                     }
                     Menu("添加事项") {
@@ -124,7 +124,15 @@ struct PlansNativeView: View {
                             Section(title) { ForEach(items) { item in
                                 HStack {
                                     Button { store.toggleTask(id:item.id) } label: { Image(systemName:item.done ? "checkmark.circle.fill":"circle") }.buttonStyle(.borderless).accessibilityLabel(item.done ? "恢复待办":"标为完成")
-                                    Button { task = item } label: { VStack(alignment:.leading) { Text(item.text); if let date = item.deadline { Text(date + " " + (item.time ?? "")).font(.caption) } } }
+                                    Button { task = item } label: {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(item.text).foregroundStyle(.primary)
+                                            if let date = item.deadline {
+                                                Text(TodayLogic.relativeDeadline(date, today: today) + (item.time.map { " · " + $0 } ?? ""))
+                                                    .font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
                                 }
                             } }
                         }

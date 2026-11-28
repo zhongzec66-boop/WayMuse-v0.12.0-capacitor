@@ -39,7 +39,7 @@ struct TodayView: View {
     private func header(_ date: Date) -> some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(date, format: .dateTime.month().day().weekday(.wide))
+                Text(date, format: .dateTime.month().day().weekday(.wide).locale(Locale(identifier: "zh_CN")))
                     .font(.subheadline.weight(.medium)).foregroundStyle(wayGreen)
                 Text("今天").font(.largeTitle.bold())
             }

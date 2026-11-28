@@ -16,10 +16,10 @@ struct JournalCat: View {
             face.addQuadCurve(to:CGPoint(x:6,y:18),control:CGPoint(x:4,y:35))
             face.closeSubpath()
             canvas.fill(face,with:.color(.white))
-            canvas.stroke(face,with:.color(.indigo.opacity(0.75)),lineWidth:1.5)
-            for x in [12,25] { canvas.fill(Path(ellipseIn:CGRect(x:x,y:21,width:3,height:3)),with:.color(.indigo)) }
-            canvas.fill(Path(ellipseIn:CGRect(x:18,y:26,width:4,height:2)),with:.color(.indigo))
-            canvas.fill(Path(ellipseIn:CGRect(x:16,y:8,width:10,height:5)),with:.color(.teal.opacity(0.65)))
+            canvas.stroke(face,with:.color(wayGreen.opacity(0.65)),lineWidth:1.5)
+            for x in [12,25] { canvas.fill(Path(ellipseIn:CGRect(x:x,y:21,width:3,height:3)),with:.color(wayGreen)) }
+            canvas.fill(Path(ellipseIn:CGRect(x:18,y:26,width:4,height:2)),with:.color(wayGreen))
+            canvas.fill(Path(ellipseIn:CGRect(x:16,y:8,width:10,height:5)),with:.color(wayGreen.opacity(0.25)))
         }.accessibilityHidden(true)
     }
 }

@@ -130,7 +130,7 @@ struct MainShell: View {
                         .foregroundStyle(page == item ? wayGreen : Color.secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
-                        .background(page == item ? Color.accentColor.opacity(0.13) : .clear, in: Capsule())
+                        .background(page == item ? wayGreen.opacity(0.13) : .clear, in: Capsule())
                 }
                 .buttonStyle(TabPressStyle())
                 .accessibilityLabel(item.rawValue)
@@ -223,7 +223,7 @@ struct MainShell: View {
                             }
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(session.selectedThreadID == thread.id ? Color.accentColor.opacity(0.12) : Color.clear)
+                            .background(session.selectedThreadID == thread.id ? wayGreen.opacity(0.12) : Color.clear)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
                         .buttonStyle(.plain)
@@ -302,10 +302,10 @@ struct MainShell: View {
                 Image(systemName: item.symbol)
                     .font(.system(size: vertical ? 19 : 22, weight: .medium))
             }
-            .foregroundStyle(page == item ? Color.accentColor : Color.secondary)
+            .foregroundStyle(page == item ? wayGreen : Color.secondary)
             .frame(width: vertical ? 56 : nil, height: vertical ? 48 : 44)
             .frame(maxWidth: vertical ? nil : .infinity)
-            .background(page == item ? Color.accentColor.opacity(0.13) : Color.clear)
+            .background(page == item ? wayGreen.opacity(0.13) : Color.clear)
             .clipShape(Capsule())
         }
         .buttonStyle(TabPressStyle())
