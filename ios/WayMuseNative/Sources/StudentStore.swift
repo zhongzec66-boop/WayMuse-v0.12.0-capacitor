@@ -89,11 +89,16 @@ final class StudentStore: ObservableObject {
     func toggleTask(id: String) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].done.toggle()
+        if tasks[index].done {
+            StudentReminder.cancel(id)
+            tasks[index].reminderEnabled = false
+        }
         tasks[index].completedAt = tasks[index].done ? Date() : nil
         save()
     }
 
     func deleteTask(id: String) {
+        StudentReminder.cancel(id)
         tasks.removeAll { $0.id == id }
         save()
     }
@@ -151,6 +156,8 @@ final class StudentStore: ObservableObject {
         do { try data.write(to: fileURL, options: .atomic) } catch { self.error = error.localizedDescription }
     }
 }
+
+
 
 
 

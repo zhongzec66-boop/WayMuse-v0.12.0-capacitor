@@ -103,6 +103,27 @@ final class ChatSession: ObservableObject {
         }
     }
 
+    func parseSchedulePhoto(_ data: Data, retry: Bool = true) async throws -> [Course] {
+        if accessToken == nil { try await signInAsGuest() }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/course/parse-image"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue("Bearer " + (accessToken ?? ""), forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["imageDataUrl":"data:image/jpeg;base64," + data.base64EncodedString()])
+        let (body, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
+        if http.statusCode == 401 && retry { accessToken = nil; return try await parseSchedulePhoto(data, retry: false) }
+        guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: body, as: UTF8.self)) }
+        struct Row: Decodable {
+            let name: String; let weekday: Int; let start: String; let end: String; let place: String?; let weeks: [Int]?
+        }
+        struct Result: Decodable { let courses: [Row] }
+        return try JSONDecoder().decode(Result.self, from: body).courses.map {
+            Course(name: $0.name, weekday: $0.weekday, start: $0.start, end: $0.end, place: $0.place ?? "", weeks: $0.weeks ?? [])
+        }
+    }
+
     private func voiceData(_ text: String, retry: Bool) async throws -> Data {
         if accessToken == nil { try await signInAsGuest() }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/voice/tts"))
@@ -229,7 +250,7 @@ final class ChatSession: ObservableObject {
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
-            "variables": ["memory": String(context.prefix(3500)), "today": TodayLogic.todayKey(), "profile": String(profile.prefix(500)), "profile": context.isEmpty ? "" : ["studentSchool","studentMajor","studentYear"].compactMap { UserDefaults.standard.string(forKey: $0) }.joined(separator: " / "), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
+            "variables": ["memory": String(context.prefix(3500)), "today": TodayLogic.todayKey(), "profile": String(profile.prefix(500)), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
             "model": "deepseek-flash",
             "maxTokens": 8192
         ]
@@ -375,6 +396,7 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
 
 
 

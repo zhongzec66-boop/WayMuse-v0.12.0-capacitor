@@ -115,15 +115,18 @@ struct ExpandedSchedule: View {
     @ObservedObject var store: StudentStore
     @Environment(\.dismiss) var dismiss
     @State private var selection: Course?
+    @State private var week = 1
     @State private var zoom: CGFloat = 1
     var body: some View {
         NavigationView {
+            VStack {
+                Stepper("第 \(week) 周", value: $week, in: 1...30).padding(.horizontal)
             ScrollView([.horizontal,.vertical]) {
                 HStack(alignment: .top) {
                     ForEach(1...7,id: \.self) { day in
                         VStack(alignment: .leading, spacing: 10) {
                             Text("周" + ["一","二","三","四","五","六","日"][day-1]).bold()
-                            ForEach(store.todayCourses(weekday: day)) { c in
+                            ForEach(store.coursesFor(day: day, week: week)) { c in
                                 Button { selection = c } label: {
                                     VStack(alignment: .leading) {
                                         Text(c.start + "–" + c.end).font(.caption)
@@ -136,7 +139,8 @@ struct ExpandedSchedule: View {
                         }.frame(width: 125 * zoom, alignment: .leading)
                     }
                 }.padding()
-            }.navigationTitle("周课表").toolbar {
+            }
+            }.onAppear { week = min(30,max(1,store.currentWeek ?? 1)) }.navigationTitle("周课表").toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("缩小") { zoom = max(0.8, zoom - 0.2) }
@@ -148,6 +152,8 @@ struct ExpandedSchedule: View {
 }
 
 struct TaskForm: View {
+    @State private var reminderProblem = ""
+    @State private var saving = false
     @State var item: TaskItem
     @ObservedObject var store: StudentStore
     @Environment(\.dismiss) var dismiss
@@ -158,12 +164,25 @@ struct TaskForm: View {
                 TextField("截止日期 YYYY-MM-DD", text: Binding(get: { item.deadline ?? "" }, set: { item.deadline = $0.isEmpty ? nil : $0 }))
                 TextField("时间 HH:mm", text: Binding(get: { item.time ?? "" }, set: { item.time = $0.isEmpty ? nil : $0 }))
                 TextField("备注", text: Binding(get: { item.detail ?? "" }, set: { item.detail = $0 }))
+                Toggle("到时提醒", isOn: Binding(get: { item.reminderEnabled == true }, set: { item.reminderEnabled = $0 }))
+                if !reminderProblem.isEmpty { Text(reminderProblem).foregroundStyle(.red) }
                 if store.tasks.contains(where: { $0.id == item.id }) {
                     Button("删除", role: .destructive) { store.deleteTask(id: item.id); dismiss() }
                 }
             }.navigationTitle("编辑事项").toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("保存") { store.saveTask(item); dismiss() }.disabled(item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("保存") {
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        do {
+                            if item.reminderEnabled == true { try await StudentReminder.schedule(item) }
+                            else { StudentReminder.cancel(item.id) }
+                            store.saveTask(item)
+                            if store.error == nil { dismiss() }
+                        } catch { reminderProblem = error.localizedDescription }
+                    }
+                }.disabled(saving || item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
             }
         }.navigationViewStyle(.stack)
     }
@@ -186,6 +205,15 @@ struct CourseForm: View {
                 TextField("开始 HH:mm", text: $course.start)
                 TextField("结束 HH:mm", text: $course.end)
                 TextField("教室", text: $course.place)
+                DisclosureGroup(course.weeks.isEmpty ? "上课周次 · 每周" : "上课周次 · " + course.weeks.sorted().map(String.init).joined(separator: ",")) {
+                    Button("每周上课") { course.weeks = [] }
+                    ForEach(1...30, id: \.self) { week in
+                        Toggle("第 \(week) 周", isOn: Binding(get: { course.weeks.contains(week) }, set: { enabled in
+                            course.weeks.removeAll { $0 == week }
+                            if enabled { course.weeks.append(week) }
+                        }))
+                    }
+                }
                 Toggle("重点课程", isOn: $course.starred)
                 TextField("备注", text: $course.note)
                 Picker("颜色", selection: $course.color) {
@@ -208,6 +236,7 @@ struct CourseForm: View {
 }
 
 struct ScheduleImport: View {
+    @EnvironmentObject var session: ChatSession
     @ObservedObject var store: StudentStore
     @Environment(\.dismiss) var dismiss
     @State private var selectingImage = false
@@ -230,7 +259,7 @@ struct ScheduleImport: View {
         NavigationView {
             Form {
                 Section("每周课程，每行一节") {
-                    Button(recognizing ? "识别中…" : "从课表照片提取文字") { selectingImage = true }.disabled(recognizing)
+                    Button(recognizing ? "识别中…" : "上传课表照片并识别") { selectingImage = true }.disabled(recognizing)
                     Text("周一 08:00-09:40 高等数学 教学楼301").font(.caption)
                     TextEditor(text: $input).frame(minHeight: 100).onChange(of: input) { _ in rows = []; errors = [] }
                     Button("预览") { preview() }
@@ -248,8 +277,15 @@ struct ScheduleImport: View {
                 recognizing = true
                 Task {
                     defer { recognizing = false }
-                    do { input = try await ScheduleOCR.recognize(image) }
-                    catch { errors = [error.localizedDescription] }
+                    do {
+                        guard let jpeg = image.jpegData(compressionQuality: 0.75), jpeg.count <= 8_000_000 else { throw CocoaError(.fileReadTooLarge) }
+                        rows = try await session.parseSchedulePhoto(jpeg)
+                        errors = rows.isEmpty ? ["未识别到课程，请检查照片或输入课程文字。"] : []
+                    } catch {
+                        let reason = error.localizedDescription
+                        if let text = try? await ScheduleOCR.recognize(image), !text.isEmpty { input = text }
+                        errors = ["课表识别失败：" + reason + "。可编辑文字后重新预览。"]
+                    }
                 }
             }
         }.sheet(item: $editing) { c in CourseForm(course: c, store: store) { updated in
@@ -290,5 +326,8 @@ struct MemoryForm: View {
         }.navigationViewStyle(.stack)
     }
 }
+
+
+
 
 
