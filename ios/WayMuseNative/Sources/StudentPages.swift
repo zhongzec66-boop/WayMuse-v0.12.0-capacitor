@@ -296,11 +296,23 @@ struct ScheduleImport: View {
 
 struct MemoriesNativeView: View {
     @EnvironmentObject var store: StudentStore
+    @State private var files = false
     @State private var editing: MemoryItem?
     var body: some View {
         List {
-            Button("新增记忆") { editing = MemoryItem(text: "") }
-            ForEach(store.memories) { m in Button(m.text) { editing = m } }
+            Picker("记忆视图", selection: $files) { Text("记忆").tag(false); Text("文件").tag(true) }.pickerStyle(.segmented)
+            if files { MemoryDocuments() }
+            else {
+                Button("新增记忆") { editing = MemoryItem(text: "") }
+                ForEach(["normal","emotion","habit"], id: \.self) { kind in
+                    let entries = store.memories.filter { $0.kind == kind }
+                    if !entries.isEmpty {
+                        Section(["normal":"事实与目标","emotion":"情绪","habit":"习惯"][kind] ?? kind) {
+                            ForEach(entries) { m in Button(m.text) { editing = m } }
+                        }
+                    }
+                }
+            }
         }.sheet(item: $editing) { m in MemoryForm(memory: m, store: store) }
     }
 }
@@ -326,6 +338,7 @@ struct MemoryForm: View {
         }.navigationViewStyle(.stack)
     }
 }
+
 
 
 

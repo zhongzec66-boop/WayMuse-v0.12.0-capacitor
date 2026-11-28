@@ -1,10 +1,14 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct ChatView: View {
     let duoInset: CGFloat
     @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
+    @State private var attaching = false
+    @State private var attachment: String?
+    @State private var attachmentName = ""
     @State private var calling = false
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
@@ -92,8 +96,12 @@ struct ChatView: View {
                     .padding(.top, 8)
             }
 
+            if attachment != nil {
+                HStack { Label(attachmentName, systemImage: "doc.text"); Spacer(); Button("移除") { attachment = nil } }.font(.caption).padding(.horizontal)
+            }
             HStack(alignment: .center, spacing: 10) {
                 Menu {
+                    Button { attaching = true } label: { Label("添加学习文档", systemImage: "doc") }
                     Button { calling = true } label: { Label("语音通话", systemImage: "phone") }
                     Button {
                         session.startNewConversation()
@@ -110,14 +118,15 @@ struct ChatView: View {
                     .padding(.vertical, 10)
                     .focused($composerFocused)
                 Button {
-                    let outgoing = draft
+                    let outgoing = draft + (attachment.map { "\n【附件：" + attachmentName + "】\n" + $0 } ?? "")
+                    attachment = nil
                     draft = ""
                     Task { await session.send(outgoing, context: store.context) }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
                 }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.isSending)
+                .disabled((draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachment == nil) || session.isSending)
                 .accessibilityLabel("发送")
             }
             .foregroundStyle(brand)
@@ -133,6 +142,13 @@ struct ChatView: View {
             }
         }
         .background(paper)
+        .fileImporter(isPresented: $attaching, allowedContentTypes: [.plainText,.pdf,UTType(filenameExtension: "md") ?? .plainText]) { result in
+            do {
+                let url = try result.get()
+                attachment = try StudyFile.read(url)
+                attachmentName = url.lastPathComponent
+            } catch { session.errorMessage = error.localizedDescription }
+        }
         .sheet(isPresented: $calling) { VoiceCall() }
     }
 
@@ -148,6 +164,7 @@ private struct ComposerGlass: ViewModifier {
         }
     }
 }
+
 
 
 
