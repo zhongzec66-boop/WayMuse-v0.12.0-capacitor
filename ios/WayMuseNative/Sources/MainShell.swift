@@ -362,6 +362,7 @@ private struct SettingsView: View {
             Section("助理头像") {
                 HStack { CompanionAvatar(size: 54); Button("选择照片") { choosingAvatar = true } }
             }
+            StudentBackupSettings()
             Section("学生资料（选填）") {
                 TextField("学校", text: $school)
                 TextField("专业", text: $major)
@@ -369,6 +370,7 @@ private struct SettingsView: View {
             }
             Section("聊天与记忆") { Toggle("允许聊天参考课表、待办和记忆", isOn: $allowContext) }
             Section("账户") {
+                AccountLogin()
                 TextField("称呼", text: $session.displayName)
                 Text(session.quotaSummary)
                 Button("刷新额度") { Task { await session.refreshQuota() } }
@@ -391,5 +393,7 @@ private struct TabPressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
+
 
 

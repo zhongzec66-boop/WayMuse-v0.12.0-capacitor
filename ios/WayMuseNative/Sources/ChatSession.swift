@@ -127,6 +127,7 @@ final class ChatSession: ObservableObject {
     private let threadsKey = "waymuseNativeThreads"
 
     init() {
+        if let saved = try? SecureAccount.read() { accessToken = saved.accessToken; accountEmail = saved.email }
         displayName = UserDefaults.standard.string(forKey: "waymuseDisplayName") ?? "访客"
         if let existing = UserDefaults.standard.string(forKey: "waymuseDeviceId") {
             deviceId = existing
@@ -223,10 +224,12 @@ final class ChatSession: ObservableObject {
         request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
         let history = messages.prefix(index).suffix(38).map { ["role": $0.role.rawValue, "content": $0.text] }
 
+        let prefs = UserDefaults.standard
+        let profile = (prefs.object(forKey: "allowStudentContext") as? Bool ?? true) ? ["studentSchool", "studentMajor", "studentYear"].compactMap { prefs.string(forKey: $0) }.filter { !$0.isEmpty }.joined(separator: " · ") : ""
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
-            "variables": ["memory": String(context.prefix(3500)), "today": TodayLogic.todayKey(), "profile": context.isEmpty ? "" : ["studentSchool","studentMajor","studentYear"].compactMap { UserDefaults.standard.string(forKey: $0) }.joined(separator: " / "), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
+            "variables": ["memory": String(context.prefix(3500)), "today": TodayLogic.todayKey(), "profile": String(profile.prefix(500)), "profile": context.isEmpty ? "" : ["studentSchool","studentMajor","studentYear"].compactMap { UserDefaults.standard.string(forKey: $0) }.joined(separator: " / "), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
             "model": "deepseek-flash",
             "maxTokens": 8192
         ]
@@ -295,24 +298,54 @@ final class ChatSession: ObservableObject {
         return .http(status, reason)
     }
 
-    private func signInAsGuest() async throws {
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/auth/guest"))
+    @Published private(set) var accountEmail: String?
+    private var authentication: Task<Void, Error>?
+
+    private func accountRequest(_ path: String, _ fields: [String:String]) async throws -> Data {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "deviceId": deviceId,
-            "deviceName": "WayMuse iPhone"
-        ])
-        let (data, response) = try await URLSession.shared.data(for: request)
+        request.httpBody = try JSONEncoder().encode(fields)
+        let (data,response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatFailure.invalidResponse }
-        guard http.statusCode == 200 else {
-            throw Self.httpFailure(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
-        }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = json["accessToken"] as? String else { throw ChatFailure.invalidResponse }
-        accessToken = token
+        guard http.statusCode == 200 else { throw Self.httpFailure(status: http.statusCode, body: String(decoding: data, as: UTF8.self)) }
+        return data
     }
 
+    private func acceptAccount(_ data: Data, email: String?) throws {
+        var credentials = try JSONDecoder().decode(AccountCredentials.self, from: data)
+        credentials.email = email
+        try SecureAccount.write(credentials)
+        accessToken = credentials.accessToken
+        accountEmail = email
+    }
+
+    func requestCode(_ email: String) async throws {
+        _ = try await accountRequest("api/auth/request-code", ["deviceId":deviceId,"email":email])
+    }
+
+    func verifyCode(_ code: String, email: String) async throws {
+        if let authentication { _ = try? await authentication.value }
+        let data = try await accountRequest("api/auth/verify", ["email":email,"code":code,"deviceId":deviceId,"deviceName":"WayMuse iPhone"])
+        try acceptAccount(data,email:email)
+        await refreshQuota()
+    }
+
+    private func signInAsGuest() async throws {
+        if let authentication { return try await authentication.value }
+        let operation = Task {
+            if let saved = try SecureAccount.read() {
+                let data = try await accountRequest("api/auth/refresh", ["deviceId":deviceId,"refreshToken":saved.refreshToken])
+                try acceptAccount(data,email:saved.email)
+            } else {
+                let data = try await accountRequest("api/auth/guest", ["deviceId":deviceId,"deviceName":"WayMuse iPhone"])
+                try acceptAccount(data,email:nil)
+            }
+        }
+        authentication = operation
+        defer { authentication = nil }
+        try await operation.value
+    }
     func refreshQuota() async {
         do {
             if accessToken == nil { try await signInAsGuest() }
@@ -342,6 +375,7 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
 
 
 
