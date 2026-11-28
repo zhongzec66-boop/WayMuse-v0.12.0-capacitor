@@ -85,7 +85,7 @@ struct PlansNativeView: View {
                         }
                         Button("展开周课表") { expanded = true }
                     }
-                    ScheduleRows(store: store) { course = $0 }
+                    Section("一周课表") { CompactWeek(store: store) { course = $0 } }
                 } else {
                     let dates = Set(week.map { TodayLogic.todayKey($0) })
                     let due = store.tasks.filter { dates.contains($0.deadline ?? "") }
@@ -146,7 +146,7 @@ struct ScheduleRows: View {
 }
 
 private let palette = ["#036F3B", "#2865AC", "#AF6125", "#7252A3"]
-private func courseTint(_ code: String?) -> Color {
+func courseTint(_ code: String?) -> Color {
     let rgb = UInt64((code ?? palette[0]).trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x036F3B
     return Color(red: Double((rgb >> 16) & 255)/255, green: Double((rgb >> 8) & 255)/255, blue: Double(rgb & 255)/255)
 }

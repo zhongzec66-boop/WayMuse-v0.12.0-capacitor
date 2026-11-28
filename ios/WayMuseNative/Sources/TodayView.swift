@@ -151,8 +151,12 @@ struct TodayView: View {
     }
 
     private var weekProgress: some View {
-        let done = store.tasks.filter { $0.done }.count
-        let total = store.tasks.count
+        let calendar = Calendar.current
+        let offset = (calendar.component(.weekday, from: Date()) + 5) % 7
+        let days = Set((0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - offset, to: Date()).map { TodayLogic.todayKey($0) } })
+        let thisWeek = store.tasks.filter { days.contains($0.deadline ?? "") }
+        let done = thisWeek.filter { $0.done }.count
+        let total = thisWeek.count
         return VStack(alignment: .leading, spacing: 6) {
             Text("本周")
                 .font(.system(size: 15, weight: .semibold))
