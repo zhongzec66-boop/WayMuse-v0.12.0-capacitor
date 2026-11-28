@@ -30,7 +30,7 @@ struct TodayView: View {
             .padding(.horizontal, 20 + duoInset)
             .padding(.vertical, 16)
         }
-        .background(Color(red: 0.98, green: 0.98, blue: 0.96).ignoresSafeArea())
+        .background(wayPaper.ignoresSafeArea())
     }
 
     private var greeting: some View {
@@ -163,4 +163,5 @@ struct TodayView: View {
         .padding(.top, 4)
     }
 }
+
 

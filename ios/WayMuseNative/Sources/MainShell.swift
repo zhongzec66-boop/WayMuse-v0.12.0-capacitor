@@ -355,6 +355,7 @@ private struct SettingsView: View {
     @AppStorage("studentMajor") private var major = ""
     @AppStorage("studentSchool") private var school = ""
     @AppStorage("studentYear") private var year = ""
+    @AppStorage("agentVoiceReplies") private var agentVoiceReplies = false
     @AppStorage("allowStudentContext") private var allowContext = true
     @EnvironmentObject private var session: ChatSession
 
@@ -373,7 +374,9 @@ private struct SettingsView: View {
                 TextField("专业", text: $major)
                 TextField("年级", text: $year)
             }
-            Section("聊天与记忆") { Toggle("允许聊天参考课表、待办和记忆", isOn: $allowContext) }
+            Section("聊天与记忆") {
+                Toggle("接收助理语音条", isOn: $agentVoiceReplies)
+                Toggle("允许聊天参考课表、待办和记忆", isOn: $allowContext) }
             Section("账户") {
                 AccountLogin()
                 TextField("称呼", text: $session.displayName)
@@ -398,6 +401,7 @@ private struct TabPressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
 
 
 
