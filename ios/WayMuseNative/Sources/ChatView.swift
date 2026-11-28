@@ -9,6 +9,7 @@ struct ChatView: View {
     @State private var attaching = false
     @State private var attachment: String?
     @State private var attachmentName = ""
+    @State private var search = false
     @State private var calling = false
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
@@ -66,6 +67,9 @@ struct ChatView: View {
                                         Label(session.speakingID == message.id ? "停止播放" : (message.voiceReply == true ? "播放语音消息" : "听语音"), systemImage: session.speakingID == message.id ? "stop.fill" : "waveform")
                                     }.font(.caption).buttonStyle(.bordered)
                                 }
+                                if let hits = message.references {
+                                    ForEach(hits) { hit in Link(hit.title, destination: hit.url).font(.caption) }
+                                }
                                 if let source = message.source { ReplyActions(source: source, messageID: message.id, store: store) { choice in Task { await session.send(choice, context: store.context) } } }
                                 }
                                 .id(message.id)
@@ -101,6 +105,7 @@ struct ChatView: View {
             }
             HStack(alignment: .center, spacing: 10) {
                 Menu {
+                    Toggle("本轮查询维基百科", isOn: $search)
                     Button { attaching = true } label: { Label("添加学习文档", systemImage: "doc") }
                     Button { calling = true } label: { Label("语音通话", systemImage: "phone") }
                     Button {
@@ -118,10 +123,12 @@ struct ChatView: View {
                     .padding(.vertical, 10)
                     .focused($composerFocused)
                 Button {
+                    let query = search && !draft.isEmpty ? draft : nil
+                    search = false
                     let outgoing = draft + (attachment.map { "\n【附件：" + attachmentName + "】\n" + $0 } ?? "")
                     attachment = nil
                     draft = ""
-                    Task { await session.send(outgoing, context: store.context) }
+                    Task { await session.send(outgoing, context: store.context, searchQuery: query) }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
@@ -164,6 +171,7 @@ private struct ComposerGlass: ViewModifier {
         }
     }
 }
+
 
 
 

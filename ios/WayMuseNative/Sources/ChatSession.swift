@@ -6,6 +6,7 @@ struct ChatMessage: Identifiable, Codable {
     let id: UUID
     let role: Role
     var voiceReply: Bool?
+    var references: [StudySearch.Source]?
     var source: String?
     var text: String
 
@@ -218,7 +219,7 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    func send(_ rawText: String, context: String = "", voiceReply: Bool = false) async {
+    func send(_ rawText: String, context: String = "", voiceReply: Bool = false, searchQuery: String? = nil) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
         errorMessage = nil
@@ -234,6 +235,10 @@ final class ChatSession: ObservableObject {
         messages.append(ChatMessage(role: .assistant, text: ""))
 
         do {
+            if let searchQuery {
+                let hits = try await StudySearch.search(searchQuery)
+                messages[responseIndex].references = hits
+            }
             try await streamReply(at: responseIndex, retryAuth: true, context: context)
             messages[responseIndex].voiceReply = voiceReply || UserDefaults.standard.bool(forKey: "agentVoiceReplies")
             if messages[responseIndex].source == nil && messages[responseIndex].text.isEmpty { throw ChatFailure.noContent }
@@ -256,14 +261,18 @@ final class ChatSession: ObservableObject {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken ?? "")", forHTTPHeaderField: "Authorization")
-        let history = messages.prefix(index).suffix(38).map { ["role": $0.role.rawValue, "content": $0.text] }
+        let history = messages.prefix(index).suffix(38).compactMap { message -> [String:String]? in
+            let text = message.source ?? message.text
+            return text.isEmpty ? nil : ["role":message.role.rawValue, "content":text]
+        }
+        let web = (messages[index].references ?? []).map { $0.title + " " + $0.url.absoluteString + "\n" + $0.excerpt }.joined(separator: "\n")
 
         let prefs = UserDefaults.standard
         let profile = (prefs.object(forKey: "allowStudentContext") as? Bool ?? true) ? ["studentSchool", "studentMajor", "studentYear"].compactMap { prefs.string(forKey: $0) }.filter { !$0.isEmpty }.joined(separator: " · ") : ""
         let payload: [String: Any] = [
             "messages": history,
             "useServerPrompt": true,
-            "variables": ["identity": context.isEmpty ? "" : String((prefs.string(forKey: "identityDoc") ?? "").prefix(3500)), "soul": context.isEmpty ? "" : String((prefs.string(forKey: "soulDoc") ?? "").prefix(3500)), "memory": String((context + (context.isEmpty ? "" : ("\n" + (prefs.string(forKey: "memoryDoc") ?? "")))).prefix(3500)), "today": TodayLogic.todayKey(), "profile": String(profile.prefix(500)), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
+            "variables": ["web": web, "identity": context.isEmpty ? "" : String((prefs.string(forKey: "identityDoc") ?? "").prefix(3500)), "soul": context.isEmpty ? "" : String((prefs.string(forKey: "soulDoc") ?? "").prefix(3500)), "memory": String((context + (context.isEmpty ? "" : ("\n" + (prefs.string(forKey: "memoryDoc") ?? "")))).prefix(3500)), "today": TodayLogic.todayKey(), "profile": String(profile.prefix(500)), "companion": "遇到需要画图的几何或高数题，可在解释后附 <plot> JSON </plot>。JSON 含 title 和 lines，lines 是多条折线，每条是按连接顺序排列的点数组，每点含数值 x、y 和可选 label。使用题目条件计算点，条件不足先询问。"],
             "model": "deepseek-flash",
             "maxTokens": 8192
         ]
@@ -414,6 +423,7 @@ final class ChatSession: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
 
 
 
