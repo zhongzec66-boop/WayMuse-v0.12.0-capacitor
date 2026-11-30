@@ -15,6 +15,22 @@ struct ChatView: View {
     @State private var draft = ""
     /// 用户是否停在底部：向上翻阅后停止自动滚动，回到底部再恢复。
     @State private var isAtBottom = true
+    /// 内容高度与可视区高度：内容不超一屏时不滚动，保持顶部排布。
+    @State private var contentHeight: CGFloat = 0
+    @State private var viewportHeight: CGFloat = 0
+    /// 滚动限频：多次状态变化合并成一次。
+    @State private var lastScrollAt = Date.distantPast
+
+    private var contentOverflows: Bool { contentHeight > viewportHeight + 1 }
+
+    /// 合并并限频的滚动请求：仅在「贴底 + 内容确实超出一屏」时执行。
+    private func requestScrollToBottom(_ proxy: ScrollViewProxy, force: Bool = false) {
+        guard isAtBottom, contentOverflows else { return }
+        let now = Date()
+        guard force || now.timeIntervalSince(lastScrollAt) > 0.1 else { return }
+        lastScrollAt = now
+        proxy.scrollTo("bottom", anchor: .bottom)
+    }
     @FocusState private var composerFocused: Bool
     private let brand = Color(red: 3.0 / 255, green: 111.0 / 255, blue: 59.0 / 255)
     private let paper = wayPaper
@@ -117,7 +133,8 @@ struct ChatView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if session.messages.isEmpty && !composerFocused { Text("今天想聊些什么？").frame(maxWidth: .infinity).padding(.top, 40) }
                     ForEach(session.messages) { message in
-                        if !message.text.isEmpty || message.source != nil {
+                        if !message.text.isEmpty || message.source != nil
+                            || (message.role == .assistant && session.streamingMessageID == message.id) {
                             VStack(alignment: .leading, spacing: 8) {
                                 if message.role == .assistant, let hits = message.references {
                                     Label(hits.isEmpty ? "没有找到相关资料" : "已搜索到 \(hits.count) 条相关资料", systemImage: "magnifyingglass")
@@ -137,6 +154,10 @@ struct ChatView: View {
                                                 .padding(.vertical, 9)
                                                 .background(brand, in: RoundedRectangle(cornerRadius: 18))
                                         }
+                                    } else if session.phase == .waiting && session.streamingMessageID == message.id {
+                                        // 与正文同一条消息、同一个 id：只换内部内容，不删了重插
+                                        WaitingBubble(text: session.isSearching ? "正在查找资料…" : "正在思考…")
+                                            .padding(.vertical, 2)
                                     } else {
                                         Text(shownText(message))
                                             .contextMenu {
@@ -172,10 +193,6 @@ struct ChatView: View {
                             .id(message.id)
                         }
                     }
-                    if session.phase == .waiting {
-                        WaitingBubble(text: session.isSearching ? "正在查找资料…" : "正在思考…")
-                            .id("waiting")
-                    }
                     // 底部哨兵：贴在底部时 onAppear，向上翻阅后 onDisappear。
                     Color.clear
                         .frame(height: 1)
@@ -183,11 +200,19 @@ struct ChatView: View {
                         .onAppear { isAtBottom = true }
                         .onDisappear { isAtBottom = false }
                 }
+                .background(GeometryReader { geo in
+                    Color.clear.preference(key: ContentHeightKey.self, value: geo.size.height)
+                })
+                // 逐字显示只更新正文：不给整个列表挂隐式位置动画
+                .transaction { transaction in transaction.animation = nil }
                 .padding(.bottom, 10)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .padding(.trailing, duoInset)
             }
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: ViewportHeightKey.self, value: geo.size.height)
+            })
             .modifier(SoftScrollEdges())
             .scrollDismissesKeyboard(.interactively)
             .background(paper)
@@ -215,21 +240,28 @@ struct ChatView: View {
                     .padding(.bottom, 10)
                 }
             }
-            // 只跟随「已显示字数」和阶段变化，且用户停在底部才滚。
+            // 逐字显示只更新正文；滚动请求合并限频，且只在贴底 + 内容超一屏时执行。
             .onChange(of: session.revealedCount) { _ in
-                guard isAtBottom else { return }
-                proxy.scrollTo("bottom", anchor: .bottom)
+                requestScrollToBottom(proxy)
             }
             .onChange(of: session.phase) { newPhase in
-                guard newPhase == .waiting || newPhase == .receiving else { return }
-                isAtBottom = true
-                proxy.scrollTo("bottom", anchor: .bottom)
+                if newPhase == .waiting { isAtBottom = true }
+                // 回复结束（语音按钮出现、占位切换）时只补一次，避免多处同时滚
+                if newPhase == .done { requestScrollToBottom(proxy, force: true) }
             }
-            // 键盘弹出后如果用户本来就在底部，保持贴底，避免被键盘顶走位置
             .onChange(of: composerFocused) { focused in
-                guard focused, isAtBottom else { return }
-                proxy.scrollTo("bottom", anchor: .bottom)
+                guard focused else { return }
+                // 等键盘高度动画落定再决定是否贴底，避免和键盘变化互相拉扯
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    requestScrollToBottom(proxy, force: true)
+                }
             }
+            .onChange(of: viewportHeight) { _ in
+                // 键盘/安全区变化后，只在原本贴底时校正一次
+                requestScrollToBottom(proxy, force: true)
+            }
+            .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+            .onPreferenceChange(ViewportHeightKey.self) { viewportHeight = $0 }
         }
     }
 
@@ -326,5 +358,21 @@ private struct SoftScrollEdges: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+// MARK: - 高度测量（内容高度 / 可视区高度）
+
+private struct ContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct ViewportHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
