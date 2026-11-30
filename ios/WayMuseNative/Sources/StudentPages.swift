@@ -104,6 +104,7 @@ struct PlansNativeView: View {
                     }
                     Section("一周课表") { CompactWeek(store: store) { course = $0 } }
                 } else {
+                    DeadlineSection()
                     let dates = Set(week.map { TodayLogic.todayKey($0) })
                     let due = store.tasks.filter { dates.contains($0.deadline ?? "") }
                     Section("本周进度") {
@@ -409,7 +410,7 @@ struct MemoriesNativeView: View {
     @State private var editing: MemoryItem?
     var body: some View {
         List {
-            if files { MemoryDocuments(); HealthSummary() }
+            if files { MemoryDocuments() }
             else {
                 Button("新增记忆") { editing = MemoryItem(text: "") }
                 ForEach(["normal","emotion","habit"], id: \.self) { kind in

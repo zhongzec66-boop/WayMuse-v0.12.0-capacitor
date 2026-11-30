@@ -43,16 +43,47 @@ struct ChatView: View {
     }
 
     private var header: some View {
-        VStack(spacing: -6) {
-            CompanionAvatar(size: 36).zIndex(1)
-            Text("WayMuse")
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 13)
-                .padding(.vertical, 6)
-                .modifier(ComposerGlass())
+        // Denise 的口径（seq 194）：头像 56pt 压入胶囊顶部 12pt；胶囊两行 =
+        // 名字 15pt semibold + 状态行 12pt；左右内边距 16pt；原生玻璃。
+        // 状态行随会话变化；chez 已撤掉头像动效，所以这里只换文字与状态点，不做动画。
+        VStack(spacing: -12) {
+            CompanionAvatar(size: 56).zIndex(1)
+            VStack(spacing: 1) {
+                Text("WayMuse")
+                    .font(.system(size: 15, weight: .semibold))
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(statusTint)
+                        .frame(width: 6, height: 6)
+                    Text(statusLine)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .modifier(ComposerGlass())
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 3)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+    }
+
+    /// 胶囊状态行：空闲 / 输入中 / 梳理中 / 上次未收完整。
+    private var statusLine: String {
+        if session.isSending { return session.isSearching ? "正在搜索资料…" : "梳理中…" }
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "输入中…" }
+        if let message = session.errorMessage, !message.isEmpty { return "上次没收完整，可以重发" }
+        return "随时陪你聊聊"
+    }
+
+    /// 状态点颜色：只做轻微区分，不抢正文注意力。
+    private var statusTint: Color {
+        if session.isSending { return brand }
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return brand.opacity(0.55) }
+        if let message = session.errorMessage, !message.isEmpty { return Color.orange }
+        return Color.secondary.opacity(0.45)
     }
 
     private var messagesArea: some View {

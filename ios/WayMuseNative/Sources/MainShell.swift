@@ -40,6 +40,8 @@ struct MainShell: View {
     @State private var nameDraft = ""
     @State private var showingSettings = false
     @State private var isKeyboardVisible = false
+    /// 首次进入的引导：只出现一次，完成后写 onboardingDone。
+    @AppStorage("onboardingDone") private var onboardingDone = false
     @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
 
@@ -85,6 +87,10 @@ struct MainShell: View {
         .alert("保存提示", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button("知道了") { store.error = nil } } message: { Text(store.error ?? "") }
         .sheet(isPresented: $showingSettings) {
             SettingsView()
+                .environmentObject(session)
+        }
+        .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
+            OnboardingView()
                 .environmentObject(session)
         }
     }
@@ -353,6 +359,7 @@ private struct PlaceholderPage: View {
 private struct SettingsView: View {
     @State private var termStart = UserDefaults.standard.object(forKey: "termStart") as? Date ?? Date()
     @State private var choosingAvatar = false
+    @State private var showingPrivacy = false
     @AppStorage("companionAvatar") private var avatar = Data()
     @AppStorage("studentMajor") private var major = ""
     @AppStorage("studentSchool") private var school = ""
@@ -385,6 +392,13 @@ private struct SettingsView: View {
                 Text(session.quotaSummary)
                 Button("刷新额度") { Task { await session.refreshQuota() } }
             }
+            Section("关于") {
+                Button("隐私与数据") { showingPrivacy = true }
+                Text("版本 " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"))
+                    .foregroundStyle(.secondary)
+            }
+        }.sheet(isPresented: $showingPrivacy) {
+            PrivacyPage()
         }.sheet(isPresented: $choosingAvatar) {
             PhotoInput { image in
                 choosingAvatar = false
