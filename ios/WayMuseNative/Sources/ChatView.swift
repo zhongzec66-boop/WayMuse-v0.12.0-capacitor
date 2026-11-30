@@ -100,6 +100,17 @@ struct ChatView: View {
         return String(message.text.prefix(limit))
     }
 
+    /// 顶部/底部的轻磨砂过渡：让滚到边界下的文字保持可读。
+    private func frictionFade(_ edge: Edge) -> some View {
+        LinearGradient(
+            colors: [paper, paper.opacity(0)],
+            startPoint: edge == .top ? .top : .bottom,
+            endPoint: edge == .top ? .bottom : .top
+        )
+        .frame(height: 16)
+        .allowsHitTesting(false)
+    }
+
     private var messagesArea: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -178,7 +189,16 @@ struct ChatView: View {
                 .padding(.trailing, duoInset)
             }
             .modifier(SoftScrollEdges())
+            .scrollDismissesKeyboard(.interactively)
             .background(paper)
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    // 点空白收键盘：用 simultaneous，不抢文字选择与按钮的点击
+                    if composerFocused { composerFocused = false }
+                }
+            )
+            .overlay(alignment: .top) { frictionFade(.top) }
+            .overlay(alignment: .bottom) { frictionFade(.bottom) }
             .overlay(alignment: .bottomTrailing) {
                 if session.canJumpToFullText {
                     Button {
@@ -203,6 +223,11 @@ struct ChatView: View {
             .onChange(of: session.phase) { newPhase in
                 guard newPhase == .waiting || newPhase == .receiving else { return }
                 isAtBottom = true
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+            // 键盘弹出后如果用户本来就在底部，保持贴底，避免被键盘顶走位置
+            .onChange(of: composerFocused) { focused in
+                guard focused, isAtBottom else { return }
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
         }
@@ -239,9 +264,18 @@ struct ChatView: View {
                         .frame(width: 30, height: 34)
                 }
                 .accessibilityLabel("更多操作")
-                TextField("点击输入", text: $draft)
+                TextField("点击输入", text: $draft, axis: .vertical)
+                    .lineLimit(1...6)
                     .padding(.vertical, 10)
                     .focused($composerFocused)
+                    .submitLabel(.return)
+                if composerFocused {
+                    Button { composerFocused = false } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.system(size: 22))
+                    }
+                    .accessibilityLabel("收起键盘")
+                }
                 Button {
                     let query = search && !draft.isEmpty ? draft : nil
                     search = false
@@ -252,6 +286,7 @@ struct ChatView: View {
                     }
                     attachment = nil
                     draft = ""
+                    composerFocused = false
                     Task { await session.send(outgoing, context: store.context, searchQuery: query) }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")

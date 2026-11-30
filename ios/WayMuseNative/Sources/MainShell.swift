@@ -40,6 +40,9 @@ struct MainShell: View {
     @State private var nameDraft = ""
     @State private var showingSettings = false
     @State private var isKeyboardVisible = false
+    /// 长按 Tab 拖动时高亮的页签下标；nil 表示没有在拖动。
+    @State private var tabDragIndex: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 首次进入的引导：只出现一次，完成后写 onboardingDone。
     @AppStorage("onboardingDone") private var onboardingDone = false
     @EnvironmentObject private var store: StudentStore
@@ -126,24 +129,88 @@ struct MainShell: View {
     }
 
     private var bottomTabs: some View {
-        HStack(spacing: 0) {
-            ForEach(WayPage.allCases) { item in
-                Button { page = item } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: item.symbol).font(.system(size: 20, weight: .medium))
-                        Text(item.rawValue).font(.caption2)
-                    }
-                        .foregroundStyle(page == item ? wayGreen : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(page == item ? wayGreen.opacity(0.13) : .clear, in: Capsule())
+        // 自定义按钮（不是系统 TabView）：轻点立即切换，长按进入拖动选择。
+        // 只在这里放一个容器玻璃；选中态用内置胶囊，不再给每个按钮各套一层玻璃。
+        GeometryReader { geo in
+            let pages = WayPage.allCases
+            let itemWidth = geo.size.width / CGFloat(max(1, pages.count))
+            ZStack(alignment: .topLeading) {
+                if let index = tabDragIndex {
+                    // 长按拖动时的「浮起」玻璃层
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule().strokeBorder(wayGreen.opacity(0.28), lineWidth: 1))
+                        .frame(width: max(46, itemWidth - 8), height: 48)
+                        .offset(x: CGFloat(index) * itemWidth + 4, y: 1)
+                        .scaleEffect(reduceMotion ? 1 : 1.05)
+                        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                        .allowsHitTesting(false)
                 }
-                .buttonStyle(TabPressStyle())
-                .accessibilityLabel(item.rawValue)
-                .accessibilityAddTraits(page == item ? .isSelected : [])
+                HStack(spacing: 0) {
+                    ForEach(Array(pages.enumerated()), id: \.element) { index, item in
+                        Button {
+                            // 拖动中不响应轻点，避免与长按冲突
+                            guard tabDragIndex == nil else { return }
+                            page = item
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        } label: {
+                            Image(systemName: item.symbol)
+                                .font(.system(size: 21, weight: .medium))
+                                .foregroundStyle(page == item ? wayGreen : Color.secondary)
+                                .frame(width: itemWidth, height: 50)
+                                .background(
+                                    page == item && tabDragIndex == nil ? wayGreen.opacity(0.13) : .clear,
+                                    in: Capsule()
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.rawValue)
+                        .accessibilityAddTraits(page == item ? .isSelected : [])
+                        .accessibilityValue(tabDragIndex == index ? "拖动中" : "")
+                    }
+                }
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.22)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .onChanged { value in
+                        switch value {
+                        case .first(true):
+                            if tabDragIndex == nil {
+                                tabDragIndex = pages.firstIndex(of: page) ?? 0
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            }
+                        case .second(true, let drag):
+                            guard let drag else { return }
+                            let index = min(pages.count - 1, max(0, Int(drag.location.x / itemWidth)))
+                            if tabDragIndex != index {
+                                tabDragIndex = index
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            }
+                        default:
+                            break
+                        }
+                    }
+                    .onEnded { value in
+                        let start = tabDragIndex
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                            tabDragIndex = nil
+                        }
+                        guard let start else { return }
+                        guard case .second(true, let drag?) = value else {
+                            page = pages[min(pages.count - 1, max(0, start))]
+                            return
+                        }
+                        // 拖出栏外视为取消，自然复原
+                        if drag.location.y < -40 || drag.location.y > 96 { return }
+                        let target = min(pages.count - 1, max(0, Int(drag.location.x / itemWidth)))
+                        page = pages[target]
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    }
+            )
         }
-        .padding(7)
         .frame(height: 64)
         .modifier(TabGlass())
         .padding(.horizontal, 12)
