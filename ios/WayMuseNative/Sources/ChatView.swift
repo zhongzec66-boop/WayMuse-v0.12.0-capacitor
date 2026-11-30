@@ -13,6 +13,8 @@ struct ChatView: View {
     @State private var login = false
     @State private var calling = false
     @State private var draft = ""
+    /// 用户是否停在底部：向上翻阅后停止自动滚动，回到底部再恢复。
+    @State private var isAtBottom = true
     @FocusState private var composerFocused: Bool
     private let brand = Color(red: 3.0 / 255, green: 111.0 / 255, blue: 59.0 / 255)
     private let paper = wayPaper
@@ -40,6 +42,8 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(paper.ignoresSafeArea())
             }
+            // 离开页面：把当前这条一次性显示完，避免后台任务把文字串到别的会话。
+            .onDisappear { session.finishRevealImmediately() }
     }
 
     private var header: some View {
@@ -86,6 +90,16 @@ struct ChatView: View {
         return Color.secondary.opacity(0.45)
     }
 
+    /// 逐字显示：流式中只渲染已显示的前缀；其余情况渲染完整正文。
+    /// 完整正文始终在 session.messages 里，解析与保存都以它为准。
+    private func shownText(_ message: ChatMessage) -> String {
+        guard session.streamingMessageID == message.id,
+              session.phase != .done,
+              session.phase != .failed else { return message.text }
+        let limit = max(0, min(session.revealedCount, message.text.count))
+        return String(message.text.prefix(limit))
+    }
+
     private var messagesArea: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -113,7 +127,7 @@ struct ChatView: View {
                                                 .background(brand, in: RoundedRectangle(cornerRadius: 18))
                                         }
                                     } else {
-                                        Text(message.text)
+                                        Text(shownText(message))
                                             .contextMenu {
                                                 Button("保存为记忆") { store.addMemory(MemoryItem(text: message.text)) }
                                                 Button("复制") { UIPasteboard.general.string = message.text }
@@ -147,11 +161,16 @@ struct ChatView: View {
                             .id(message.id)
                         }
                     }
-                    if session.isSending {
-                        ProgressView(session.isSearching ? "正在搜索资料" : "正在回复")
-                            .font(.footnote)
-                            .id("progress")
+                    if session.phase == .waiting {
+                        WaitingBubble(text: session.isSearching ? "正在查找资料…" : "正在思考…")
+                            .id("waiting")
                     }
+                    // 底部哨兵：贴在底部时 onAppear，向上翻阅后 onDisappear。
+                    Color.clear
+                        .frame(height: 1)
+                        .id("bottom")
+                        .onAppear { isAtBottom = true }
+                        .onDisappear { isAtBottom = false }
                 }
                 .padding(.bottom, 10)
                 .padding(.horizontal, 14)
@@ -160,8 +179,31 @@ struct ChatView: View {
             }
             .modifier(SoftScrollEdges())
             .background(paper)
-            .onChange(of: session.messages.last?.text) { _ in
-                if let last = session.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+            .overlay(alignment: .bottomTrailing) {
+                if session.canJumpToFullText {
+                    Button {
+                        session.revealAllNow()
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    } label: {
+                        Text("立即显示全部")
+                            .font(.caption)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 10)
+                }
+            }
+            // 只跟随「已显示字数」和阶段变化，且用户停在底部才滚。
+            .onChange(of: session.revealedCount) { _ in
+                guard isAtBottom else { return }
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+            .onChange(of: session.phase) { newPhase in
+                guard newPhase == .waiting || newPhase == .receiving else { return }
+                isAtBottom = true
+                proxy.scrollTo("bottom", anchor: .bottom)
             }
         }
     }

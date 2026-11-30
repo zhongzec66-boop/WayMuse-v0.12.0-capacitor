@@ -58,6 +58,13 @@ final class ChatSession: ObservableObject {
     @Published private(set) var threads: [ChatThread] = []
     @Published private(set) var isSending = false
     @Published private(set) var isSearching = false
+    /// 显示阶段：只影响渲染，不影响网络、解析与保存。
+    @Published private(set) var phase: ChatPhase = .idle
+    /// 正在流式显示的助手消息 id。
+    @Published private(set) var streamingMessageID: UUID?
+    /// 已经显示到第几个字符（按 Character 计，emoji 不会被拆开）。
+    @Published private(set) var revealedCount: Int = 0
+    private var revealTask: Task<Void, Never>?
     @Published var errorMessage: String?
     @Published var displayName: String {
         didSet { UserDefaults.standard.set(displayName, forKey: "waymuseDisplayName") }
@@ -193,15 +200,18 @@ final class ChatSession: ObservableObject {
     }
 
     func startNewConversation() {
+        finishRevealImmediately()
         guard !isSending else { return }
         stopSpeaking()
         saveCurrentConversation()
         currentThreadID = UUID()
         messages = []
         errorMessage = nil
+        phase = .idle
     }
 
     func selectConversation(_ id: UUID) {
+        finishRevealImmediately()
         guard !isSending, id != currentThreadID,
               let thread = threads.first(where: { $0.id == id }) else { return }
         stopSpeaking()
@@ -209,6 +219,7 @@ final class ChatSession: ObservableObject {
         currentThreadID = id
         messages = thread.messages
         errorMessage = nil
+        phase = .idle
     }
 
     var selectedThreadID: UUID { currentThreadID }
@@ -237,12 +248,100 @@ final class ChatSession: ObservableObject {
     }
     private var failedReply: UnsentReply?
     var canRetryReply: Bool {
-        guard let failedReply else { return false }
-        return !isSending && messages.last?.id == failedReply.messageID
+        guard failedReply != nil, !isSending, let last = messages.last else { return false }
+        // 失败可能留下半截助手消息，这也算可重试。
+        return last.role == .assistant || last.id == failedReply?.messageID
     }
     func retryReply(context: String) async {
-        guard canRetryReply, let failedReply, let last = messages.popLast() else { return }
-        await send(last.text, context: context, voiceReply: failedReply.voice, searchQuery: failedReply.search)
+        guard canRetryReply, let failedReply else { return }
+        if let last = messages.last, last.role == .assistant { messages.removeLast() }
+        guard let lastUser = messages.last else { return }
+        await send(lastUser.text, context: context, voiceReply: failedReply.voice, searchQuery: failedReply.search)
+    }
+
+    // MARK: - 逐字显示（只影响渲染）
+
+    /// 还没显示出来的字数；0 表示已全部显示。
+    var unrevealedCount: Int {
+        guard let id = streamingMessageID,
+              let message = messages.first(where: { $0.id == id }) else { return 0 }
+        return max(0, message.text.count - min(revealedCount, message.text.count))
+    }
+
+    var canJumpToFullText: Bool { unrevealedCount > RevealConfig.showJumpButtonAt }
+
+    /// 用户点「立即显示全部」。
+    func revealAllNow() {
+        guard streamingMessageID != nil else { return }
+        revealedCount = Int.max
+        if phase == .draining || phase == .receiving || phase == .waiting { finishReveal() }
+    }
+
+    private func beginReveal(for id: UUID) {
+        revealTask?.cancel()
+        streamingMessageID = id
+        revealedCount = 0
+        revealTask = Task { [weak self] in
+            var previous = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(RevealConfig.tickMilliseconds) * 1_000_000)
+                guard let self, !Task.isCancelled else { return }
+                let now = Date()
+                let delta = now.timeIntervalSince(previous)
+                previous = now
+                self.advanceReveal(delta: delta)
+            }
+        }
+    }
+
+    private func advanceReveal(delta: TimeInterval) {
+        guard phase == .waiting || phase == .receiving || phase == .draining else { return }
+        guard let id = streamingMessageID,
+              let index = messages.firstIndex(where: { $0.id == id }) else { return }
+
+        // 只显示到「不会把 <plans> 这类标签露一半」的位置
+        let target = ChatSession.stablePrefixCount(of: messages[index].text)
+        if revealedCount < target {
+            let backlog = target - revealedCount
+            let rate = backlog > RevealConfig.burstThreshold
+                ? RevealConfig.burstCharsPerSecond
+                : RevealConfig.charsPerSecond
+            revealedCount = min(target, revealedCount + max(1, Int(rate * delta)))
+        }
+        if phase == .draining && revealedCount >= target {
+            finishReveal()
+        }
+    }
+
+    /// 显示完毕才算这一轮结束：置 isSending=false、存会话、刷额度都在这里。
+    private func finishReveal() {
+        revealTask?.cancel()
+        revealTask = nil
+        revealedCount = Int.max
+        streamingMessageID = nil
+        phase = .done
+        isSending = false
+        saveCurrentConversation()
+        Task { await refreshQuota() }
+    }
+
+    /// 切换会话或离开页面时调用：把当前这条一次性显示完，避免文字串到别的会话。
+    func finishRevealImmediately() {
+        guard streamingMessageID != nil else { return }
+        revealTask?.cancel()
+        revealTask = nil
+        revealedCount = Int.max
+        streamingMessageID = nil
+        if phase == .draining { phase = .done }
+    }
+
+    /// 只取不会把协议标签露一半的前缀长度。
+    static func stablePrefixCount(of text: String) -> Int {
+        guard let lt = text.lastIndex(of: "<"),
+              !text[text.index(after: lt)...].contains(">") else {
+            return text.count
+        }
+        return text.distance(from: text.startIndex, to: lt)
     }
 
     func send(_ rawText: String, context: String = "", voiceReply: Bool = false, searchQuery: String? = nil) async {
@@ -252,15 +351,12 @@ final class ChatSession: ObservableObject {
         failedReply = nil
         errorMessage = nil
         isSending = true
-        defer {
-            isSending = false
-            saveCurrentConversation()
-            Task { await refreshQuota() }
-        }
+        phase = .waiting
 
         messages.append(ChatMessage(role: .user, text: text))
         let responseIndex = messages.count
         messages.append(ChatMessage(role: .assistant, text: ""))
+        beginReveal(for: messages[responseIndex].id)
 
         do {
             if let searchQuery {
@@ -272,17 +368,30 @@ final class ChatSession: ObservableObject {
             try await streamReply(at: responseIndex, retryAuth: true, context: context)
             messages[responseIndex].voiceReply = voiceReply || UserDefaults.standard.bool(forKey: "agentVoiceReplies")
             if messages[responseIndex].source == nil && messages[responseIndex].text.isEmpty { throw ChatFailure.noContent }
+            // 网络已结束：剩余文字继续逐字显示，显示完才算这一轮结束。
+            phase = .draining
+            if unrevealedCount == 0 { finishReveal() }
         } catch {
-            // 没拿到任何内容才移除占位气泡；有部分内容则保留，并明确提示「不完整」。
+            revealTask?.cancel()
+            revealTask = nil
+            streamingMessageID = nil
+            revealedCount = Int.max
+            phase = .failed
+            isSending = false
+            // 没拿到任何内容才移除占位气泡；有部分内容则保留，并给出重试入口。
             if messages.indices.contains(responseIndex), messages[responseIndex].text.isEmpty {
                 messages.remove(at: responseIndex)
-                if let last = messages.last { failedReply = UnsentReply(messageID: last.id, voice: voiceReply, search: searchQuery) }
+            }
+            if let lastUser = messages.last(where: { $0.role == .user }) {
+                failedReply = UnsentReply(messageID: lastUser.id, voice: voiceReply, search: searchQuery)
             }
             if let urlError = error as? URLError {
                 errorMessage = ChatFailure.network(urlError.localizedDescription).localizedDescription
             } else {
                 errorMessage = error.localizedDescription
             }
+            saveCurrentConversation()
+            Task { await refreshQuota() }
         }
     }
 
@@ -345,6 +454,7 @@ final class ChatSession: ObservableObject {
                       let content = delta["content"] as? String else { continue }
                 accumulated += content
                 messages[index].text = Self.visibleText(accumulated)
+                if phase == .waiting { phase = .receiving }
             }
 
             // 没收到 [DONE] 说明流被打断，内容可能只有半句：不能当成功。
