@@ -44,7 +44,11 @@ struct MainShell: View {
     @State private var tabDragIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 首次进入的引导：只出现一次，完成后写 onboardingDone。
+    /// CI 用 `--preview-page` 截图时跳过，否则引导页会盖住所有页面。
     @AppStorage("onboardingDone") private var onboardingDone = false
+    private var isPreviewRun: Bool {
+        ProcessInfo.processInfo.arguments.contains("--preview-page")
+    }
     @EnvironmentObject private var store: StudentStore
     @EnvironmentObject private var session: ChatSession
 
@@ -92,7 +96,7 @@ struct MainShell: View {
             SettingsView()
                 .environmentObject(session)
         }
-        .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
+        .fullScreenCover(isPresented: Binding(get: { !onboardingDone && !isPreviewRun }, set: { onboardingDone = !$0 })) {
             OnboardingView()
                 .environmentObject(session)
         }
@@ -134,14 +138,14 @@ struct MainShell: View {
         GeometryReader { geo in
             let pages = WayPage.allCases
             let itemWidth = geo.size.width / CGFloat(max(1, pages.count))
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .leading) {
                 if let index = tabDragIndex {
-                    // 长按拖动时的「浮起」玻璃层
+                    // 长按拖动时的「浮起」玻璃层：与外层胶囊同心，四周留 8pt
                     Capsule()
                         .fill(.ultraThinMaterial)
                         .overlay(Capsule().strokeBorder(wayGreen.opacity(0.28), lineWidth: 1))
-                        .frame(width: max(46, itemWidth - 8), height: 48)
-                        .offset(x: CGFloat(index) * itemWidth + 4, y: 1)
+                        .frame(width: max(40, itemWidth - 16), height: 44)
+                        .offset(x: CGFloat(index) * itemWidth + 8)
                         .scaleEffect(reduceMotion ? 1 : 1.05)
                         .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
                         .allowsHitTesting(false)
@@ -157,11 +161,18 @@ struct MainShell: View {
                             Image(systemName: item.symbol)
                                 .font(.system(size: 21, weight: .medium))
                                 .foregroundStyle(page == item ? wayGreen : Color.secondary)
-                                .frame(width: itemWidth, height: 50)
-                                .background(
-                                    page == item && tabDragIndex == nil ? wayGreen.opacity(0.13) : .clear,
-                                    in: Capsule()
-                                )
+                                // 图标铺满整格并居中；点击区域 = 整格（比可见背景大）
+                                .frame(width: itemWidth)
+                                .frame(maxHeight: .infinity)
+                                .background {
+                                    if page == item && tabDragIndex == nil {
+                                        // 可见选中块：四周内缩，与外层胶囊和图标同心
+                                        Capsule()
+                                            .fill(wayGreen.opacity(0.13))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 6)
+                                    }
+                                }
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -211,10 +222,11 @@ struct MainShell: View {
                     }
             )
         }
-        .frame(height: 64)
+        .frame(height: 56)
         .modifier(TabGlass())
         .padding(.horizontal, 12)
-        .padding(.bottom, 12)
+        // 底部留白放在胶囊外：安全区由系统补，不把胶囊撑高
+        .padding(.bottom, 8)
     }
 
     private var expandedSidebar: some View {
